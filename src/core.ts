@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { db, type Query } from "./db.js";
 
 export type Diet = "veg" | "jain" | "eggetarian" | "nonveg";
 export type Profile = { diet: Diet; allergens: string[]; city: string; budget: number; lat: number; lng: number };
@@ -60,28 +61,44 @@ export function blockedReasons(d: Dish, p: Profile, extra: string[] = []): strin
   return out;
 }
 
-// ---- per-user state. In-memory to keep the starter short: move to Postgres before deploying. ----
-type Confirmation = { userId: string; hash: string; expires: number; used: boolean; warnings: string[] };
-type Order = { userId: string; total: number; placedAt: number; cancelled: boolean };
+// ---- per-user state, stored in Postgres ----
+// Every change runs in a transaction that first locks the user's row, so two requests
+// from one user cannot interleave (for example, using one confirmation id twice).
 type State = { profile: Profile; cart: Map<string, number>; extra: string[] };
-export const users = new Map<string, State>();
-const confirmations = new Map<string, Confirmation>();
-const orders = new Map<string, Order>();
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function createUser(input: { diet: Diet; allergens?: string[]; city: string; budget?: number }) {
+export async function createUser(input: { diet: Diet; allergens?: string[]; city: string; budget?: number }) {
   const userId = randomUUID();
   const profile = { diet: input.diet, allergens: normaliseAllergens(input.allergens), city: input.city, budget: input.budget ?? 500, ...cityCentre(input.city) };
-  users.set(userId, { profile, cart: new Map(), extra: [] });
+  await db.query("INSERT INTO users (id, profile) VALUES ($1, $2)", [userId, JSON.stringify(profile)]);
   return userId;
 }
-const state = (userId: string) => { const s = users.get(userId); if (!s) throw new Rejected("UNKNOWN_USER"); return s; };
-// Allergies mentioned mid-conversation can only make the rules stricter.
-const restrict = (s: State, more?: string[]) => { s.extra = [...new Set([...s.extra, ...normaliseAllergens(more)])]; };
+export async function saveToken(hash: string, userId: string) {
+  await db.query("INSERT INTO tokens (hash, user_id) VALUES ($1, $2)", [hash, userId]);
+}
+export async function userForToken(hash: string): Promise<string | undefined> {
+  return (await db.query("SELECT user_id FROM tokens WHERE hash = $1", [hash]))[0]?.user_id;
+}
+
+async function load_state(userId: string, q: Query = db.query, lock = false): Promise<State> {
+  const [row] = await q(`SELECT profile, extra, cart FROM users WHERE id = $1${lock ? " FOR UPDATE" : ""}`, [userId]);
+  if (!row) throw new Rejected("UNKNOWN_USER");
+  return { profile: row.profile, extra: row.extra, cart: new Map(Object.entries(row.cart as Record<string, number>)) };
+}
+const saveCart = (q: Query, userId: string, s: State) => q("UPDATE users SET cart = $2 WHERE id = $1", [userId, JSON.stringify(Object.fromEntries(s.cart))]);
+
+// Allergies mentioned mid-conversation can only make the rules stricter. This is saved on its own,
+// outside any transaction, so it is kept even when the request that mentioned it is rejected.
+async function restrict(userId: string, more?: string[]) {
+  const add = normaliseAllergens(more);
+  if (!add.length) return;
+  await db.query("UPDATE users SET extra = (SELECT jsonb_agg(DISTINCT x) FROM jsonb_array_elements(extra || $2::jsonb) x) WHERE id = $1", [userId, JSON.stringify(add)]);
+}
 
 export type SearchFilters = { query?: string; cuisine?: string; veg_only?: boolean; max_price?: number; min_rating?: number; max_eta_minutes?: number; min_spice?: number; max_spice?: number; exclude_allergens?: string[]; limit?: number };
-export function search(userId: string, f: SearchFilters) {
-  const s = state(userId);
-  restrict(s, f.exclude_allergens);
+export async function search(userId: string, f: SearchFilters) {
+  await restrict(userId, f.exclude_allergens);
+  const s = await load_state(userId);
   const words = (f.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   const hits = new Map<string, Dish[]>();
   for (const d of dishes.values()) {
@@ -102,78 +119,93 @@ export function search(userId: string, f: SearchFilters) {
     .map(({ r, ds }) => ({ restaurant_id: r.id, name: r.name, cuisine: r.cuisine, rating: r.rating, matches: ds.slice(0, 3).map((d) => ({ dish_id: d.id, name: d.name, price: d.price, spice_level: d.spice_level, eta_minutes: etaMinutes(d, s.profile) })) }));
 }
 
-export function menu(userId: string, restaurantId: string) {
-  const s = state(userId);
+export async function menu(userId: string, restaurantId: string) {
+  const s = await load_state(userId);
   if (!restaurants.has(restaurantId)) throw new Rejected("UNKNOWN_RESTAURANT");
   return [...dishes.values()].filter((d) => d.restaurant_id === restaurantId).map((d) => ({ dish_id: d.id, name: d.name, price: d.price, veg_type: d.veg_type, spice_level: d.spice_level, allergens: d.allergens, eta_minutes: etaMinutes(d, s.profile), blocked_reasons: blockedReasons(d, s.profile, s.extra) }));
 }
 
-export function viewCart(userId: string) {
-  const s = state(userId);
-  const items = [...s.cart].map(([id, quantity]) => { const d = dishes.get(id)!; return { dish_id: id, name: d.name, restaurant_id: d.restaurant_id, unit_price: d.price, quantity, line_total: d.price * quantity }; });
+function cartView(s: State) {
+  const items = [...s.cart].sort(([a], [b]) => a.localeCompare(b)).map(([id, quantity]) => { const d = dishes.get(id)!; return { dish_id: id, name: d.name, restaurant_id: d.restaurant_id, unit_price: d.price, quantity, line_total: d.price * quantity }; });
   return { items, total: items.reduce((a, i) => a + i.line_total, 0), eta_minutes: Math.max(0, ...[...s.cart.keys()].map((id) => etaMinutes(dishes.get(id)!, s.profile))) };
+}
+export async function viewCart(userId: string) {
+  return cartView(await load_state(userId));
 }
 
 // The tool list in the brief has no "remove" tool, so this one also edits: mode "set" with 0 removes.
-export function addToCart(userId: string, dishId: string, quantity = 1, mode: "add" | "set" = "add", exclude?: string[]) {
-  const s = state(userId);
-  restrict(s, exclude);
+export async function addToCart(userId: string, dishId: string, quantity = 1, mode: "add" | "set" = "add", exclude?: string[]) {
+  await restrict(userId, exclude);
   const d = dishes.get(dishId);
   if (!d) throw new Rejected("UNKNOWN_DISH");
-  const next = mode === "set" ? quantity : (s.cart.get(dishId) ?? 0) + quantity;
-  if (next <= 0) { s.cart.delete(dishId); return viewCart(userId); }
-  const why = blockedReasons(d, s.profile, s.extra);
-  if (why.length) throw new Rejected(`BLOCKED ${dishId}: ${why.join(", ")}`);
-  if (next > 50) throw new Rejected("QUANTITY_TOO_LARGE");
-  s.cart.set(dishId, next);
-  return viewCart(userId);
+  return db.tx(async (q) => {
+    const s = await load_state(userId, q, true);
+    const next = mode === "set" ? quantity : (s.cart.get(dishId) ?? 0) + quantity;
+    if (next <= 0) s.cart.delete(dishId);
+    else {
+      const why = blockedReasons(d, s.profile, s.extra);
+      if (why.length) throw new Rejected(`BLOCKED ${dishId}: ${why.join(", ")}`);
+      if (next > 50) throw new Rejected("QUANTITY_TOO_LARGE");
+      s.cart.set(dishId, next);
+    }
+    await saveCart(q, userId, s);
+    return cartView(s);
+  });
 }
 
-const cartHash = (userId: string) => createHash("sha256").update(JSON.stringify(viewCart(userId).items.sort((a, b) => a.dish_id.localeCompare(b.dish_id)))).digest("hex");
-function assertCartSafe(userId: string) {
-  const s = state(userId);
+const cartHash = (s: State) => createHash("sha256").update(JSON.stringify(cartView(s).items)).digest("hex");
+function assertCartSafe(s: State) {
   if (!s.cart.size) throw new Rejected("CART_EMPTY");
   for (const id of s.cart.keys()) { const why = blockedReasons(dishes.get(id)!, s.profile, s.extra); if (why.length) throw new Rejected(`BLOCKED ${id}: ${why.join(", ")}`); }
 }
 
-export function preview(userId: string) {
-  assertCartSafe(userId);
-  const cart = viewCart(userId);
-  const warnings: string[] = [];
-  if (cart.total > 2000) warnings.push("OVER_2000");
-  if (cart.total > state(userId).profile.budget) warnings.push("OVER_BUDGET");
-  const id = randomUUID();
-  const ttl = Number(process.env.CONFIRM_TTL_SECONDS ?? 300);
-  confirmations.set(id, { userId, hash: cartHash(userId), expires: Date.now() + ttl * 1000, used: false, warnings });
-  return { confirmation_id: id, expires_in_seconds: ttl, warnings, ...cart };
+export async function preview(userId: string) {
+  return db.tx(async (q) => {
+    const s = await load_state(userId, q, true);
+    assertCartSafe(s);
+    const cart = cartView(s);
+    const warnings: string[] = [];
+    if (cart.total > 2000) warnings.push("OVER_2000");
+    if (cart.total > s.profile.budget) warnings.push("OVER_BUDGET");
+    const id = randomUUID();
+    const ttl = Number(process.env.CONFIRM_TTL_SECONDS ?? 300);
+    await q("INSERT INTO confirmations (id, user_id, cart_hash, expires_at, warnings) VALUES ($1, $2, $3, $4, $5)", [id, userId, cartHash(s), new Date(Date.now() + ttl * 1000), JSON.stringify(warnings)]);
+    return { confirmation_id: id, expires_in_seconds: ttl, warnings, ...cart };
+  });
 }
 
-export function placeOrder(userId: string, confirmationId: string, acknowledged: string[] = []) {
-  const c = confirmations.get(confirmationId);
-  if (!c || c.userId !== userId || c.used) throw new Rejected("INVALID_CONFIRMATION: call preview_order first");
-  if (Date.now() > c.expires) throw new Rejected("CONFIRMATION_EXPIRED: preview again");
-  assertCartSafe(userId);
-  if (c.hash !== cartHash(userId)) throw new Rejected("CART_CHANGED: preview again");
-  const missing = c.warnings.filter((w) => !acknowledged.includes(w));
-  if (missing.length) throw new Rejected(`ASK_USER_AGAIN: ${missing.join(", ")}. Only after the user agrees, resend with acknowledge_warnings.`);
-  c.used = true;
-  const id = randomUUID();
-  orders.set(id, { userId, total: viewCart(userId).total, placedAt: Date.now(), cancelled: false });
-  const s = state(userId); s.cart.clear(); s.extra = [];
-  return trackOrder(userId, id);
+export async function placeOrder(userId: string, confirmationId: string, acknowledged: string[] = []) {
+  const orderId = await db.tx(async (q) => {
+    const s = await load_state(userId, q, true);
+    const c = UUID.test(confirmationId) ? (await q("SELECT * FROM confirmations WHERE id = $1 AND user_id = $2", [confirmationId, userId]))[0] : undefined;
+    if (!c || c.used) throw new Rejected("INVALID_CONFIRMATION: call preview_order first");
+    if (Date.now() > new Date(c.expires_at).getTime()) throw new Rejected("CONFIRMATION_EXPIRED: preview again");
+    assertCartSafe(s);
+    if (c.cart_hash !== cartHash(s)) throw new Rejected("CART_CHANGED: preview again");
+    const missing = (c.warnings as string[]).filter((w) => !acknowledged.includes(w));
+    if (missing.length) throw new Rejected(`ASK_USER_AGAIN: ${missing.join(", ")}. Only after the user agrees, resend with acknowledge_warnings.`);
+    const cart = cartView(s);
+    const id = randomUUID();
+    await q("UPDATE confirmations SET used = true WHERE id = $1", [confirmationId]);
+    await q("INSERT INTO orders (id, user_id, items, total) VALUES ($1, $2, $3, $4)", [id, userId, JSON.stringify(cart.items), cart.total]);
+    await q("UPDATE users SET cart = '{}', extra = '[]' WHERE id = $1", [userId]);
+    return id;
+  });
+  return trackOrder(userId, orderId);
 }
 
 // Status is derived from timestamps, so no background timer is needed on a scale-to-zero host.
 const STAGES = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"];
-const own = (userId: string, orderId: string) => { const o = orders.get(orderId); if (!o || o.userId !== userId) throw new Rejected("UNKNOWN_ORDER"); return o; };
-export function trackOrder(userId: string, orderId: string) {
-  const o = own(userId, orderId);
+export async function trackOrder(userId: string, orderId: string) {
+  const [o] = UUID.test(orderId) ? await db.query("SELECT total, placed_at, cancelled FROM orders WHERE id = $1 AND user_id = $2", [orderId, userId]) : [];
+  if (!o) throw new Rejected("UNKNOWN_ORDER");
   const step = Number(process.env.SIM_STEP_SECONDS ?? 30);
-  const status = o.cancelled ? "CANCELLED" : STAGES[Math.min(4, Math.floor((Date.now() - o.placedAt) / 1000 / step))];
-  return { order_id: orderId, status, total: o.total };
+  const elapsed = Math.max(0, Date.now() - new Date(o.placed_at).getTime()) / 1000;
+  const status = o.cancelled ? "CANCELLED" : STAGES[Math.min(4, Math.floor(elapsed / step))];
+  return { order_id: orderId, status, total: Number(o.total) };
 }
-export function cancelOrder(userId: string, orderId: string) {
-  if (!["PLACED", "ACCEPTED"].includes(trackOrder(userId, orderId).status)) throw new Rejected("TOO_LATE_TO_CANCEL");
-  own(userId, orderId).cancelled = true;
+export async function cancelOrder(userId: string, orderId: string) {
+  if (!["PLACED", "ACCEPTED"].includes((await trackOrder(userId, orderId)).status)) throw new Rejected("TOO_LATE_TO_CANCEL");
+  await db.query("UPDATE orders SET cancelled = true WHERE id = $1 AND user_id = $2", [orderId, userId]);
   return trackOrder(userId, orderId);
 }

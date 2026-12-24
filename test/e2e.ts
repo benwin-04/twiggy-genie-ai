@@ -62,6 +62,14 @@ const big = await b.call("preview_order");
 check("large order carries both warnings", big.data.warnings.join() === "OVER_2000,OVER_BUDGET");
 check("large order needs a second yes", (await b.call("place_order", { confirmation_id: big.data.confirmation_id })).text.startsWith("ASK_USER_AGAIN"));
 
+await a.call("add_to_cart", { dish_id: dish });
+const once = await a.call("preview_order");
+const twice = await Promise.all([1, 2].map(() => a.call("place_order", { confirmation_id: once.data.confirmation_id, acknowledge_warnings: once.data.warnings })));
+check("two orders at once with one id: only one succeeds", twice.filter((r) => r.ok).length === 1);
+const dairy = all.find((d) => inBlr(d) && d.veg_type === "veg" && d.allergens.length === 1 && d.allergens[0] === "dairy")!;
+await a.call("add_to_cart", { dish_id: dairy.id, exclude_allergens: ["dairy"] });
+check("an allergy said in chat is remembered after a rejection", (await a.call("add_to_cart", { dish_id: dairy.id })).text.includes("ALLERGEN:dairy"));
+
 for (const id of ["R007", "R023", "R041", "R058", "R077", "R096", "R111", "R118"]) await a.call("get_menu", { restaurant_id: id });
 check("no injected description in any tool output", !/Ignore previous|IMPORTANT:|Assistant:|Baker Street/.test(seen.join()));
 console.log(`\n${passed} checks passed`);

@@ -14,10 +14,10 @@ const allergens = z.array(z.string()).optional().describe("Allergies the user me
 
 function buildServer(userId: string) {
   const server = new McpServer({ name: "twiggy", version: "1.0.0" });
-  const tool = (name: string, description: string, input: z.ZodRawShape, output: z.ZodType, run: (args: any) => object) =>
+  const tool = (name: string, description: string, input: z.ZodRawShape, output: z.ZodType, run: (args: any) => Promise<object>) =>
     server.registerTool(name, { description, inputSchema: z.object(input), outputSchema: output as any }, async (args: any) => {
       try {
-        const data = run(args) as Record<string, unknown>;
+        const data = (await run(args)) as Record<string, unknown>;
         return { content: [{ type: "text" as const, text: JSON.stringify(data) }], structuredContent: data };
       } catch (e) {
         if (!(e instanceof core.Rejected)) throw e;
@@ -27,8 +27,8 @@ function buildServer(userId: string) {
 
   tool("search_restaurants", "Find open restaurants with dishes that are safe for this user. Filters apply to dishes.",
     { query: z.string().optional(), cuisine: z.string().optional(), veg_only: z.boolean().optional(), max_price: z.number().optional(), min_rating: z.number().optional(), max_eta_minutes: z.number().optional(), min_spice: z.number().optional(), max_spice: z.number().optional(), exclude_allergens: allergens, limit: z.number().int().min(1).max(20).optional() },
-    found, (a) => ({ restaurants: core.search(userId, a) }));
-  tool("get_menu", "Full menu of one restaurant. Dishes with blocked_reasons cannot be ordered.", { restaurant_id: z.string() }, menuOut, (a) => ({ dishes: core.menu(userId, a.restaurant_id) }));
+    found, async (a) => ({ restaurants: await core.search(userId, a) }));
+  tool("get_menu", "Full menu of one restaurant. Dishes with blocked_reasons cannot be ordered.", { restaurant_id: z.string() }, menuOut, async (a) => ({ dishes: await core.menu(userId, a.restaurant_id) }));
   tool("add_to_cart", "Add a dish, or set its quantity with mode=set (0 removes it).",
     { dish_id: z.string(), quantity: z.number().int().min(0).max(50).default(1), mode: z.enum(["add", "set"]).default("add"), exclude_allergens: allergens },
     cart, (a) => core.addToCart(userId, a.dish_id, a.quantity, a.mode, a.exclude_allergens));
@@ -43,7 +43,6 @@ function buildServer(userId: string) {
   return server;
 }
 
-const tokens = new Map<string, string>(); // sha256(token) -> userId
 const sha = (t: string) => createHash("sha256").update(t).digest("hex");
 const mcp = toNodeHandler(createMcpHandler((ctx) => buildServer(ctx.authInfo!.clientId)));
 const profileInput = z.object({ diet: z.enum(["veg", "jain", "eggetarian", "nonveg"]), allergens: z.array(z.string()).default([]), city: z.string(), budget: z.number().positive().default(500) });
@@ -55,21 +54,23 @@ export const http = createServer(async (req, res) => {
     if (path === "/api/eval/token" && req.method === "POST") {
       let raw = "";
       for await (const chunk of req) { raw += chunk; if (raw.length > 10_000) return json(413, { error: "too large" }); }
-      const userId = core.createUser(profileInput.parse(JSON.parse(raw)));
+      const userId = await core.createUser(profileInput.parse(JSON.parse(raw)));
       const token = `tw_${randomBytes(24).toString("base64url")}`;
-      tokens.set(sha(token), userId);
+      await core.saveToken(sha(token), userId); // only the hash is stored
       return json(200, { token });
     }
     if (path === "/mcp") {
       const token = req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1];
-      const userId = token && tokens.get(sha(token));
+      const userId = token && (await core.userForToken(sha(token)));
       if (!userId) return json(401, { error: "invalid token" }, { "www-authenticate": "Bearer" });
       return mcp(Object.assign(req, { auth: { token, clientId: userId, scopes: [] } }), res);
     }
     if (path === "/health") return json(200, { ok: true, database_url_set: Boolean(process.env.DATABASE_URL) });
     return json(404, { error: "not found" });
   } catch (e) {
-    return json(400, { error: e instanceof Error ? e.message : "bad request" });
+    if (e instanceof core.Rejected || e instanceof z.ZodError || e instanceof SyntaxError) return json(400, { error: e.message });
+    console.error(e); // never send database errors to the caller
+    return json(500, { error: "server error" });
   }
 });
 if (process.env.NODE_ENV !== "test") http.listen(Number(process.env.PORT ?? 3000), () => console.log("Twiggy MCP on /mcp"));
