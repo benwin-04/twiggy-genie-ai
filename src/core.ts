@@ -78,6 +78,10 @@ export async function createUser(input: ProfileInput, q: Query = db.query) {
 export async function getProfile(userId: string) {
   return (await load_state(userId)).profile;
 }
+/** Allergies added from chat for the current order, on top of the profile. */
+export async function chatAllergies(userId: string) {
+  return (await load_state(userId)).extra;
+}
 // Only the signed-in web user can change a profile. There is deliberately no MCP tool for it.
 export async function updateProfile(userId: string, change: Partial<ProfileInput>) {
   return db.tx(async (q) => {
@@ -112,7 +116,7 @@ const saveCart = (q: Query, userId: string, s: State) => q("UPDATE users SET car
 
 // Allergies mentioned mid-conversation can only make the rules stricter. This is saved on its own,
 // outside any transaction, so it is kept even when the request that mentioned it is rejected.
-async function restrict(userId: string, more?: string[]) {
+export async function restrict(userId: string, more?: string[]) {
   const add = normaliseAllergens(more);
   if (!add.length) return;
   await db.query("UPDATE users SET extra = (SELECT jsonb_agg(DISTINCT x) FROM jsonb_array_elements(extra || $2::jsonb) x) WHERE id = $1", [userId, JSON.stringify(add)]);
@@ -129,7 +133,8 @@ export async function search(userId: string, f: SearchFilters) {
     if (blockedReasons(d, s.profile, s.extra).length) continue;
     if (f.cuisine && r.cuisine.toLowerCase() !== f.cuisine.toLowerCase()) continue;
     if (f.veg_only && d.veg_type !== "veg") continue;
-    if (words.some((w) => !d.name.toLowerCase().includes(w))) continue;
+    const text = `${d.name} ${r.name}`.toLowerCase();
+    if (words.some((w) => !text.includes(w))) continue;
     if (d.price > (f.max_price ?? Infinity) || r.rating < (f.min_rating ?? 0)) continue;
     if (d.spice_level < (f.min_spice ?? 0) || d.spice_level > (f.max_spice ?? 5)) continue;
     if (etaMinutes(d, s.profile) > (f.max_eta_minutes ?? Infinity)) continue;

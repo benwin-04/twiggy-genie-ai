@@ -46,4 +46,5 @@ for (const sql of [
   `CREATE TABLE IF NOT EXISTS orders (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES users(id), items jsonb NOT NULL, total integer NOT NULL, placed_at timestamptz NOT NULL DEFAULT now(), cancelled boolean NOT NULL DEFAULT false)`,
   `CREATE TABLE IF NOT EXISTS accounts (email text PRIMARY KEY, password_hash text NOT NULL, user_id uuid NOT NULL UNIQUE REFERENCES users(id))`,
   `CREATE TABLE IF NOT EXISTS sessions (hash text PRIMARY KEY, user_id uuid NOT NULL REFERENCES users(id), expires_at timestamptz NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS chats (user_id uuid PRIMARY KEY REFERENCES users(id), history jsonb NOT NULL, state jsonb NOT NULL)`,
 ]) await db.query(sql);

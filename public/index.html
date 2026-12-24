@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Twiggy Genie</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main id="auth" hidden>
+    <form id="authForm" class="card">
+      <h1>Twiggy Genie</h1>
+      <p class="muted">Order food by just saying what you want.</p>
+      <label>Email <input name="email" type="email" autocomplete="username" required></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" minlength="8" required></label>
+      <div id="signupFields" hidden></div>
+      <p id="authError" class="error" role="alert"></p>
+      <button class="primary" id="authSubmit">Sign in</button>
+      <button type="button" class="link" id="authSwitch">New here? Create an account</button>
+    </form>
+  </main>
+
+  <div id="app" hidden>
+    <header>
+      <strong>Twiggy Genie</strong>
+      <span id="who" class="muted"></span>
+      <nav>
+        <button id="openProfile">Profile</button>
+        <button id="newChat">New chat</button>
+        <button id="signOut">Sign out</button>
+      </nav>
+    </header>
+    <div class="layout">
+      <section class="chat">
+        <div id="messages" aria-live="polite"></div>
+        <div id="chips" class="chips"></div>
+        <form id="composer">
+          <input id="input" maxlength="1000" placeholder="e.g. something spicy under 300, no peanuts" autocomplete="off" aria-label="Message Genie">
+          <button type="button" id="mic" hidden aria-label="Speak">🎤</button>
+          <button class="primary" id="send">Send</button>
+        </form>
+      </section>
+      <aside>
+        <section class="card"><h2>Your cart</h2><div id="cart"></div></section>
+        <section class="card"><h2>Orders</h2><div id="orders"></div></section>
+      </aside>
+    </div>
+  </div>
+
+  <dialog id="profile">
+    <form id="profileForm">
+      <h2>Profile</h2>
+      <div id="profileFields"></div>
+      <p id="profileError" class="error" role="alert"></p>
+      <div class="row">
+        <button class="primary">Save</button>
+        <button type="button" id="closeProfile">Close</button>
+      </div>
+      <hr>
+      <p class="muted">Use your account from Cursor or Claude Desktop. A new token cancels the old one.</p>
+      <button type="button" id="makeToken">Create MCP token</button>
+      <pre id="token" hidden></pre>
+    </form>
+  </dialog>
+</body>
+</html>

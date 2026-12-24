@@ -1,12 +1,26 @@
-# Twiggy Genie: commerce API and MCP server
+# Twiggy Genie: food ordering by chat, over MCP
 
 Order food from any AI assistant over MCP, with allergy, diet and budget rules enforced on the server.
 
     npm install
-    npm test        # end-to-end checks for MCP and REST
+    npm test        # MCP, REST and Genie checks (no API key needed)
     npm start       # http://localhost:3000
 
 Set `DATABASE_URL` to a Postgres connection string. Without it an in-process database is used and data is lost on restart.
+
+## Genie, the chat app
+
+Open `/`, create an account and type what you want to eat, in English or Hinglish. Set `GEMINI_API_KEY` first.
+
+Genie uses the same 8 MCP tools as outside assistants. These rules are in code, so the model cannot skip them:
+
+- An order needs a preview shown in an earlier turn, then a clear yes from the user. The code picks the confirmation id.
+- Above ₹2,000 or above budget needs a second yes.
+- Allergies typed in chat are added to the current order's restrictions.
+- Allergen, diet, city and closed-restaurant checks run on every cart change and again at order time.
+- Restaurant descriptions are removed when the data is loaded.
+
+Chat routes: `POST /api/chat` with `{"message": "..."}` streams events (text, tool_call, tool_result, done, error). `GET /api/chat` returns the history and `POST /api/chat/reset` clears it. Both a session cookie and a bearer token work. `GET /api/orders/:id/events` streams order status.
 
 ## Get an MCP token
 
@@ -42,6 +56,9 @@ Send `content-type: application/json` on every request that is not a GET. Sign-i
 | Name | Default | Meaning |
 | --- | --- | --- |
 | DATABASE_URL | none | Postgres connection string |
+| GEMINI_API_KEY | none | needed for Genie; keep it out of the repository |
+| GEMINI_MODEL | gemini-helium | model used by Genie |
+| GEMINI_THINKING_LEVEL | low | how much the model thinks before answering |
 | PORT | 3000 | HTTP port |
 | ENFORCE_HOURS | false | also apply `open_hours` (India time); `is_open` always applies |
 | SPEED_KMPH | 20 | rider speed used for ETA |
@@ -54,9 +71,11 @@ Send `content-type: application/json` on every request that is not a GET. Sign-i
 - Restaurants and dishes are read from `data/`; users, carts and orders are stored in Postgres.
 - A cart may mix restaurants.
 - The server cannot prove a person said yes. It ties the confirmation id to user, cart and time.
-- The login attempt limit is per server instance.
+- The login attempt limit and the one-message-at-a-time lock are per server instance.
+- The yes and allergy checks match common English and Hinglish words. An unusual yes is refused, and an unusually worded allergy relies on the model, so put lasting allergies in the profile.
+- The voice button uses the browser's speech recognition and only appears where that exists.
 - `ml/train_intent.py` is an experiment (8/19 on new phrasing). The app does not use it.
 
 ## Not done yet
 
-- Genie web app, evaluation script, `ARCHITECTURE.md`.
+- Evaluation script and its results, `ARCHITECTURE.md`.

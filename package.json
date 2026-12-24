@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "start": "tsx src/server.ts",
-    "test": "tsx test/e2e.ts && tsx test/api.ts",
+    "test": "tsx test/e2e.ts && tsx test/api.ts && tsx test/genie.ts",
     "test:api": "tsx test/api.ts"
   },
   "keywords": [],
@@ -17,10 +17,10 @@
     "@modelcontextprotocol/server": "^2.6.0",
     "pg": "^8.23.1",
     "tsx": "^4.23.16",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "@modelcontextprotocol/client": "^2.6.0"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "^2.6.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
