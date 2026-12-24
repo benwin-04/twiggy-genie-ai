@@ -1,9 +1,10 @@
 import { createServer } from "node:http";
-import { createHash, randomBytes } from "node:crypto";
 import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import * as z from "zod";
 import * as core from "./core.js";
+import { handleApi } from "./api.js";
+import { HttpError, json, newToken, readJson, sha } from "./http.js";
 
 const item = z.object({ dish_id: z.string(), name: z.string(), restaurant_id: z.string(), unit_price: z.number(), quantity: z.number(), line_total: z.number() });
 const cart = z.object({ items: z.array(item), total: z.number(), eta_minutes: z.number() });
@@ -43,34 +44,35 @@ function buildServer(userId: string) {
   return server;
 }
 
-const sha = (t: string) => createHash("sha256").update(t).digest("hex");
 const mcp = toNodeHandler(createMcpHandler((ctx) => buildServer(ctx.authInfo!.clientId)));
 const profileInput = z.object({ diet: z.enum(["veg", "jain", "eggetarian", "nonveg"]), allergens: z.array(z.string()).default([]), city: z.string(), budget: z.number().positive().default(500) });
 
 export const http = createServer(async (req, res) => {
-  const path = (req.url ?? "/").split("?")[0];
-  const json = (code: number, body: object, headers: Record<string, string> = {}) => res.writeHead(code, { "content-type": "application/json", ...headers }).end(JSON.stringify(body));
+  const url = new URL(req.url ?? "/", "http://local");
+  const path = url.pathname;
   try {
     if (path === "/api/eval/token" && req.method === "POST") {
-      let raw = "";
-      for await (const chunk of req) { raw += chunk; if (raw.length > 10_000) return json(413, { error: "too large" }); }
-      const userId = await core.createUser(profileInput.parse(JSON.parse(raw)));
-      const token = `tw_${randomBytes(24).toString("base64url")}`;
+      const userId = await core.createUser(profileInput.parse(await readJson(req)));
+      const token = newToken("tw_");
       await core.saveToken(sha(token), userId); // only the hash is stored
-      return json(200, { token });
+      return json(res, 200, { token });
     }
     if (path === "/mcp") {
       const token = req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1];
       const userId = token && (await core.userForToken(sha(token)));
-      if (!userId) return json(401, { error: "invalid token" }, { "www-authenticate": "Bearer" });
+      if (!userId) return json(res, 401, { error: "invalid token" }, { "www-authenticate": "Bearer" });
       return mcp(Object.assign(req, { auth: { token, clientId: userId, scopes: [] } }), res);
     }
-    if (path === "/health") return json(200, { ok: true, database_url_set: Boolean(process.env.DATABASE_URL) });
-    return json(404, { error: "not found" });
+    if (path === "/health") return json(res, 200, { ok: true, database_url_set: Boolean(process.env.DATABASE_URL) });
+    if (path.startsWith("/api/")) return await handleApi(req, res, url);
+    return json(res, 404, { error: "not found" });
   } catch (e) {
-    if (e instanceof core.Rejected || e instanceof z.ZodError || e instanceof SyntaxError) return json(400, { error: e.message });
+    if (e instanceof HttpError) return json(res, e.status, { error: e.message });
+    if (e instanceof core.Rejected) return json(res, e.message.startsWith("UNKNOWN_") ? 404 : 400, { error: e.message });
+    if (e instanceof z.ZodError) return json(res, 400, { error: e.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") });
+    if (e instanceof SyntaxError) return json(res, 400, { error: "body is not valid JSON" });
     console.error(e); // never send database errors to the caller
-    return json(500, { error: "server error" });
+    return json(res, 500, { error: "server error" });
   }
 });
 if (process.env.NODE_ENV !== "test") http.listen(Number(process.env.PORT ?? 3000), () => console.log("Twiggy MCP on /mcp"));

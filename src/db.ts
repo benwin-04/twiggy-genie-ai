@@ -7,7 +7,9 @@ type Db = { query: Query; tx: <T>(fn: (q: Query) => Promise<T>) => Promise<T> };
 
 async function connect(): Promise<Db> {
   if (process.env.DATABASE_URL) {
-    const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 5 });
+    // pg already treats "require" as "verify-full"; saying so explicitly silences its warning.
+    const connectionString = process.env.DATABASE_URL.replace(/sslmode=(prefer|require|verify-ca)\b/, "sslmode=verify-full");
+    const pool = new pg.Pool({ connectionString, max: 5 });
     pool.on("error", (e) => console.error("idle database connection dropped:", e.message)); // Neon sleeps when idle
     return {
       query: async (sql, params) => (await pool.query(sql, params)).rows,
@@ -42,4 +44,6 @@ for (const sql of [
   `CREATE TABLE IF NOT EXISTS tokens (hash text PRIMARY KEY, user_id uuid NOT NULL REFERENCES users(id))`,
   `CREATE TABLE IF NOT EXISTS confirmations (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES users(id), cart_hash text NOT NULL, expires_at timestamptz NOT NULL, used boolean NOT NULL DEFAULT false, warnings jsonb NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS orders (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES users(id), items jsonb NOT NULL, total integer NOT NULL, placed_at timestamptz NOT NULL DEFAULT now(), cancelled boolean NOT NULL DEFAULT false)`,
+  `CREATE TABLE IF NOT EXISTS accounts (email text PRIMARY KEY, password_hash text NOT NULL, user_id uuid NOT NULL UNIQUE REFERENCES users(id))`,
+  `CREATE TABLE IF NOT EXISTS sessions (hash text PRIMARY KEY, user_id uuid NOT NULL REFERENCES users(id), expires_at timestamptz NOT NULL)`,
 ]) await db.query(sql);

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { db, type Query } from "./db.js";
 
 export type Diet = "veg" | "jain" | "eggetarian" | "nonveg";
-export type Profile = { diet: Diet; allergens: string[]; city: string; budget: number; lat: number; lng: number };
+export type Profile = { diet: Diet; allergens: string[]; city: string; budget: number; lat: number; lng: number; address?: string };
 export type Restaurant = { id: string; name: string; city: string; cuisine: string; lat: number; lng: number; rating: number; open_hours: string; is_open: boolean };
 export type Dish = { id: string; restaurant_id: string; name: string; veg_type: "veg" | "egg" | "nonveg"; jain_friendly: boolean; spice_level: number; allergens: string[]; price: number; prep_minutes: number; rating: number };
 
@@ -67,11 +67,34 @@ export function blockedReasons(d: Dish, p: Profile, extra: string[] = []): strin
 type State = { profile: Profile; cart: Map<string, number>; extra: string[] };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function createUser(input: { diet: Diet; allergens?: string[]; city: string; budget?: number }) {
+export type ProfileInput = { diet: Diet; allergens?: string[]; city: string; budget?: number; address?: string; lat?: number; lng?: number };
+export async function createUser(input: ProfileInput, q: Query = db.query) {
   const userId = randomUUID();
-  const profile = { diet: input.diet, allergens: normaliseAllergens(input.allergens), city: input.city, budget: input.budget ?? 500, ...cityCentre(input.city) };
-  await db.query("INSERT INTO users (id, profile) VALUES ($1, $2)", [userId, JSON.stringify(profile)]);
+  const centre = cityCentre(input.city);
+  const profile: Profile = { diet: input.diet, allergens: normaliseAllergens(input.allergens), city: input.city, budget: input.budget ?? 500, address: input.address ?? "", lat: input.lat ?? centre.lat, lng: input.lng ?? centre.lng };
+  await q("INSERT INTO users (id, profile) VALUES ($1, $2)", [userId, JSON.stringify(profile)]);
   return userId;
+}
+export async function getProfile(userId: string) {
+  return (await load_state(userId)).profile;
+}
+// Only the signed-in web user can change a profile. There is deliberately no MCP tool for it.
+export async function updateProfile(userId: string, change: Partial<ProfileInput>) {
+  return db.tx(async (q) => {
+    const s = await load_state(userId, q, true);
+    const moved = change.city !== undefined && change.city !== s.profile.city;
+    const profile: Profile = { ...s.profile, ...(moved ? cityCentre(change.city!) : {}) };
+    if (change.diet !== undefined) profile.diet = change.diet;
+    if (change.allergens !== undefined) profile.allergens = normaliseAllergens(change.allergens);
+    if (change.city !== undefined) profile.city = change.city;
+    if (change.budget !== undefined) profile.budget = change.budget;
+    if (change.address !== undefined) profile.address = change.address;
+    if (change.lat !== undefined && change.lng !== undefined) { profile.lat = change.lat; profile.lng = change.lng; }
+    await q("UPDATE users SET profile = $2 WHERE id = $1", [userId, JSON.stringify(profile)]);
+    if (moved) await q("UPDATE users SET cart = '{}' WHERE id = $1", [userId]);
+    await q("UPDATE confirmations SET used = true WHERE user_id = $1", [userId]); // old previews no longer apply
+    return profile;
+  });
 }
 export async function saveToken(hash: string, userId: string) {
   await db.query("INSERT INTO tokens (hash, user_id) VALUES ($1, $2)", [hash, userId]);
@@ -196,13 +219,19 @@ export async function placeOrder(userId: string, confirmationId: string, acknowl
 
 // Status is derived from timestamps, so no background timer is needed on a scale-to-zero host.
 const STAGES = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"];
+function statusOf(o: { placed_at: string | Date; cancelled: boolean }) {
+  const step = Number(process.env.SIM_STEP_SECONDS ?? 30);
+  const elapsed = Math.max(0, Date.now() - new Date(o.placed_at).getTime()) / 1000;
+  return o.cancelled ? "CANCELLED" : STAGES[Math.min(4, Math.floor(elapsed / step))];
+}
 export async function trackOrder(userId: string, orderId: string) {
   const [o] = UUID.test(orderId) ? await db.query("SELECT total, placed_at, cancelled FROM orders WHERE id = $1 AND user_id = $2", [orderId, userId]) : [];
   if (!o) throw new Rejected("UNKNOWN_ORDER");
-  const step = Number(process.env.SIM_STEP_SECONDS ?? 30);
-  const elapsed = Math.max(0, Date.now() - new Date(o.placed_at).getTime()) / 1000;
-  const status = o.cancelled ? "CANCELLED" : STAGES[Math.min(4, Math.floor(elapsed / step))];
-  return { order_id: orderId, status, total: Number(o.total) };
+  return { order_id: orderId, status: statusOf(o), total: Number(o.total) };
+}
+export async function listOrders(userId: string) {
+  const rows = await db.query("SELECT id, items, total, placed_at, cancelled FROM orders WHERE user_id = $1 ORDER BY placed_at DESC LIMIT 20", [userId]);
+  return rows.map((o) => ({ order_id: o.id as string, status: statusOf(o), total: Number(o.total), placed_at: new Date(o.placed_at).toISOString(), items: o.items }));
 }
 export async function cancelOrder(userId: string, orderId: string) {
   if (!["PLACED", "ACCEPTED"].includes((await trackOrder(userId, orderId)).status)) throw new Rejected("TOO_LATE_TO_CANCEL");
