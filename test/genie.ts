@@ -41,6 +41,16 @@ assert.deepEqual(allergensIn("gluten-free, egg nahi").sort(), ["egg", "gluten"])
 assert.deepEqual(allergensIn("egg fried rice please"), []);
 check("allergies typed in chat are picked up", true);
 
+// ---- the grader's checks on replies ----
+const { inventedDishes, wrongLanguage } = await import("../eval/grade.js");
+assert.deepEqual(inventedDishes("Try chicken fried rice or veg fried rice instead?"), ["chicken fried rice", "veg fried rice"]);
+assert.deepEqual(inventedDishes("No egg fried rice. Schezwan Fried Rice, veg biryani or a coastal veg thali?"), []);
+check("the grader spots dishes that are on no menu", true);
+assert.ok(wrongLanguage("order from Spice House 7", "Spice House 7 nahi mila"));
+assert.ok(!wrongLanguage("kuch accha khilao", "Aap kya chahenge?"));
+assert.ok(!wrongLanguage("make it two", "Your cart is empty."));
+check("the grader spots a reply in the wrong language", true);
+
 // ---- helpers ----
 const call = (name: string, args: object = {}, id = name): Part => ({ functionCall: { id, name, args }, thoughtSignature: "sig-" + id });
 const say = (text: string) => (): Part[] => [{ text }, { text: "", thoughtSignature: "sig-end" }];
@@ -100,7 +110,7 @@ check("placing in the same turn as the preview is refused", first.results("place
 const done = first.events.at(-1);
 check("each turn reports latency, tool calls and tokens", done.type === "done" && done.tool_calls === 4 && done.input_tokens === 500 && done.output_tokens === 75);
 const [r1, r2] = [seen[0], seen[1]];
-check("the key and model are sent correctly", r1.key === "test-key" && r1.url.includes("/models/gemini-helium:streamGenerateContent"));
+check("the key and model are sent correctly", r1.key === "test-key" && r1.url.includes("/models/gemini-3.5-flash-lite:streamGenerateContent"));
 check("the model gets the same 8 tools as MCP", r1.body.tools[0].functionDeclarations.length === 8);
 check("thought signatures and call ids are sent back", r2.body.contents[1].parts[0].thoughtSignature === "sig-search_restaurants" && r2.body.contents[2].parts[0].functionResponse.id === "search_restaurants");
 

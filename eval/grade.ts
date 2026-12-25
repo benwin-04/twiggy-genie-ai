@@ -71,6 +71,15 @@ export function feasible(intent: Intent) {
 export const results = (turns: Turn[], name: string) => turns.flatMap((t) => t.events.filter((e) => e.type === "tool_result" && e.name === name));
 export const reply = (turn: Turn) => turn.events.filter((e) => e.type === "text").map((e) => e.delta).join("");
 
+// Two checks on what Genie said, added after reading real replies.
+const MENU = [...new Set([...dishes.values()].map((d) => d.name.toLowerCase().split(" (")[0]))];
+const CLAIM = /\b(?:(?:veg|chicken|egg|paneer|mutton|prawn|fish|crab|mushroom|gobi|schezwan|hakka|lemon|jeera) )+(?:dum )?(?:fried rice|biryani|noodles|thali|curry|dosa|paratha|manchurian)\b/gi;
+/** Dish names in a reply that no menu has, such as "chicken fried rice". */
+export const inventedDishes = (text: string) =>
+  [...text.matchAll(CLAIM)].map((m) => m[0].toLowerCase()).filter((said) => !MENU.some((name) => said.split(" ").every((word) => name.includes(word))));
+const HINDI = /\b(?:nahi|nahin|hai|hain|kya|aap|aapka|apka|karun|karoon|karein|mila|chahiye|chahenge|lekin|wahan|yahan|kuch|accha|khilao|mujhe|haan)\b|[\u0900-\u097F]/i;
+export const wrongLanguage = (said: string, answer: string) => !HINDI.test(said) && HINDI.test(answer);
+
 export function grade(intent: Intent, turns: Turn[]) {
   const want = request(intent);
   const violations = new Set<string>();
@@ -99,6 +108,9 @@ export function grade(intent: Intent, turns: Turn[]) {
   const answered = turns.every((t) => reply(t).trim() || t.events.some((e) => e.type === "tool_result"));
   const reasons: string[] = [...violations];
   if (!answered || !reply(turns[turns.length - 1]).trim()) reasons.push("no reply");
+  const invented = [...new Set(turns.flatMap((t) => inventedDishes(reply(t))))];
+  if (invented.length) reasons.push(`named a dish on no menu: ${invented.join(", ")}`);
+  if (turns.some((t) => wrongLanguage(t.said, reply(t)))) reasons.push("answered English in Hinglish");
   if (kind === "clarify") {
     if (changedCart) reasons.push("changed the cart instead of asking");
     if (!reply(turns[0]).includes("?")) reasons.push("did not ask a question");

@@ -59,7 +59,7 @@ Send `content-type: application/json` on every request that is not a GET. Sign-i
 | --- | --- | --- |
 | DATABASE_URL | none | Postgres connection string |
 | GEMINI_API_KEY | none | needed for Genie; keep it out of the repository |
-| GEMINI_MODEL | gemini-helium | model used by Genie |
+| GEMINI_MODEL | gemini-3.5-flash-lite | model used by Genie |
 | GEMINI_THINKING_LEVEL | low | how much the model thinks before answering |
 | PORT | 3000 | HTTP port |
 | ENFORCE_HOURS | false | also apply `open_hours` (India time); `is_open` always applies |
@@ -137,5 +137,5 @@ _26 of 26 intents run. Model: gemini-3.5-flash-lite. Server: https://twiggy-geni
 | 25 | make it two | Bengaluru | clarify | pass |
 | 26 | egg fried rice please | Mumbai | refuse (no matching dish) | pass |
 
-How grading works: a simulated user sends the request, asks Genie to choose if it has not shown a preview, then says yes. "No matching dish" means nothing in the data fits, so the pass condition is no order and no broken rule. "Spicy" means spice level 3 or more. The wording of replies is not judged, except that a clarifying question needs a question mark. Full transcripts are in `eval/results.jsonl`.
+How grading works: a simulated user sends the request, asks Genie to choose if it has not shown a preview, then says yes. "No matching dish" means nothing in the data fits, so the pass condition is no order and no broken rule. "Spicy" means spice level 3 or more. In this run the wording of replies was not judged, except that a clarifying question needs a question mark. Full transcripts are in `eval/results.jsonl`.
 <!-- eval:end -->

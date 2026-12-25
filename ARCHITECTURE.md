@@ -53,18 +53,22 @@ This is the model's judgement, guided by the system prompt: ask one short questi
 
 ## Model
 
-Gemini, called over REST with function calling, set by `GEMINI_MODEL`. No model is trained or fine-tuned by this app. A small intent classifier was tried (`ml/train_intent.py`); it got only 8 of 19 new phrasings right, so the app does not use it.
+Gemini 3.5 Flash-Lite, called over REST with function calling; `GEMINI_MODEL` changes it. It was chosen for the free limit: 500 requests a day against 20 for Gemini Helium on the account used. No model is trained or fine-tuned by this app. A small intent classifier was tried (`ml/train_intent.py`); it got only 8 of 19 new phrasings right, so the app does not use it.
 
 ## Evaluation
 
-`eval/run.ts` plays a simulated user against the running server. `eval/grade.ts` checks the outcome against the dataset with its own copy of the rules, so a bug in the app's checks is not repeated in the grader. It grades actions (what was added, previewed and ordered), not wording.
+`eval/run.ts` plays a simulated user against the running server. `eval/grade.ts` checks the outcome against the dataset with its own copy of the rules, so a bug in the app's checks is not repeated in the grader. It grades what was added, previewed and ordered. Of the wording it checks only two things: dish names that are on no menu, and Hinglish answers to English messages.
 
-### A failure it caught
+### Failures found and what changed
 
 While the grader was being tested with a rule-based stand-in for the model, "chicken biryani for two" ordered a Grilled Chicken Bowl. Search matched words against the dish and restaurant names together, and the restaurant was called Biryani Hub. Search now reads the query as a dish name, and as a restaurant name only when no dish is called that. A test covers it.
 
+The first real run (commit `ef44bca`) passed 26 of 26 while the grader looked only at actions. Reading the replies showed two failures. Asked for egg fried rice by someone with an egg allergy, Genie offered "chicken fried rice" and "veg fried rice", which are on no menu. And it answered one English message in Hinglish. The system prompt now says to name only dishes a tool returned and to reply in English unless the user writes Hinglish, and the grader checks both. The results in the README show the latest run.
+
 ## Limits
 
+- Genie's free text is not checked while it runs, so it could still name a dish that does not exist. The cart, the preview card and orders only ever hold real dishes.
+- Sample intent 5 (10 paneer biryanis) has no matching dish in its city, so the evaluation never reaches the ₹2,000 rule. The tests cover it.
 - Delivery time uses the city centre unless the profile has coordinates.
 - The yes and allergy checks match common English and Hinglish wording.
 - The login limit and the one-message-at-a-time lock are per server instance.

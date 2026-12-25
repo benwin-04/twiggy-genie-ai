@@ -6,7 +6,7 @@ export type Timing = { ms: number; waitMs: number };
 export class GeminiError extends Error {
   constructor(message: string, public code?: "RATE_LIMIT" | "DAILY_LIMIT") { super(message); }
 }
-export const modelName = () => process.env.GEMINI_MODEL ?? "gemini-helium";
+export const modelName = () => process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite";
 const log = (line: string) => { if (process.env.NODE_ENV !== "test") console.log(line); };
 
 export async function generate(body: object, onText: (delta: string) => void): Promise<{ parts: Part[]; usage: Usage; timing: Timing }> {
