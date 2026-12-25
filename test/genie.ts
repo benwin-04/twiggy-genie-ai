@@ -77,6 +77,13 @@ check("web page is served with a strict content policy", page.status === 200 && 
 check("script and style are served", (await fetch(base + "/app.js")).status === 200 && (await fetch(base + "/style.css")).status === 200);
 check("chat needs a signed-in user", (await fetch(`${base}/api/chat`, { method: "POST", headers: { "content-type": "application/json" }, body: '{"message":"hi"}' })).status === 401);
 
+// ---- search ----
+const finder = await newUser({ diet: "nonveg", allergens: [], city: "Hyderabad" });
+const byDish = await core.search(finder.userId, { query: "chicken biryani", limit: 20 });
+check("a dish search returns only that dish", byDish.length > 0 && byDish.every((r) => r.matches.every((m) => m.name.includes("Chicken Biryani"))));
+const named = core.restaurants.get(byDish[0].restaurant_id)!.name;
+check("a restaurant can be searched by name", (await core.search(finder.userId, { query: named }))[0].name === named);
+
 // ---- order flow with a model that tries to skip the yes ----
 const asha = await newUser();
 let dishId = "";

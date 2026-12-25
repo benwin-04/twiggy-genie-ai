@@ -23,7 +23,7 @@ export function buildServer(userId: string) {
       }
     });
 
-  tool("search_restaurants", "Find open restaurants with dishes that are safe for this user. query matches words in dish and restaurant names.",
+  tool("search_restaurants", "Find open restaurants with dishes that are safe for this user. query is a dish name, or a restaurant name.",
     { query: z.string().optional(), cuisine: z.string().optional(), veg_only: z.boolean().optional(), max_price: z.number().optional(), min_rating: z.number().optional(), max_eta_minutes: z.number().optional(), min_spice: z.number().optional(), max_spice: z.number().optional(), exclude_allergens: allergens, limit: z.number().int().min(1).max(20).optional() },
     found, async (a) => ({ restaurants: await core.search(userId, a) }));
   tool("get_menu", "Full menu of one restaurant. Dishes with blocked_reasons cannot be ordered.", { restaurant_id: z.string() }, menuOut, async (a) => ({ dishes: await core.menu(userId, a.restaurant_id) }));

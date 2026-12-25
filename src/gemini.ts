@@ -2,25 +2,37 @@
 export type Part = { text?: string; thought?: boolean; thoughtSignature?: string; functionCall?: { id?: string; name: string; args?: Record<string, unknown> }; functionResponse?: { id?: string; name: string; response: unknown } };
 export type Content = { role: "user" | "model"; parts: Part[] };
 export type Usage = { input: number; output: number };
-export class GeminiError extends Error {}
+export type Timing = { ms: number; waitMs: number };
+export class GeminiError extends Error {
+  constructor(message: string, public code?: "RATE_LIMIT" | "DAILY_LIMIT") { super(message); }
+}
+export const modelName = () => process.env.GEMINI_MODEL ?? "gemini-helium";
+const log = (line: string) => { if (process.env.NODE_ENV !== "test") console.log(line); };
 
-export async function generate(body: object, onText: (delta: string) => void): Promise<{ parts: Part[]; usage: Usage }> {
+export async function generate(body: object, onText: (delta: string) => void): Promise<{ parts: Part[]; usage: Usage; timing: Timing }> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new GeminiError("GEMINI_API_KEY is not set on the server.");
   const base = process.env.GEMINI_BASE_URL ?? "https://generativelanguage.googleapis.com";
-  const model = process.env.GEMINI_MODEL ?? "gemini-helium";
+  const model = modelName();
+  let waitMs = 0;
   for (let attempt = 0; ; attempt++) {
+    const started = Date.now();
     const res = await fetch(`${base}/v1beta/models/${model}:streamGenerateContent?alt=sse`, {
       method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body), signal: AbortSignal.timeout(90_000),
     });
-    if ((res.status === 429 || res.status >= 500) && attempt < 2) {
-      await new Promise((done) => setTimeout(done, Number(process.env.GEMINI_RETRY_MS ?? 4000) * (attempt + 1)));
-      continue;
-    }
     if (!res.ok) {
       const detail = await res.text();
       console.error("Gemini error", res.status, detail);
-      if (res.status === 429) throw new GeminiError("The Gemini usage limit was reached. Wait a minute and try again.");
+      // Google names the limit that was hit and often says how long to wait.
+      const daily = res.status === 429 && /PerDay/i.test(detail);
+      const asked = 1000 * Number(detail.match(/"retryDelay"\s*:\s*"([\d.]+)s"/)?.[1] ?? 0);
+      if ((res.status === 429 || res.status >= 500) && !daily && asked <= 40_000 && attempt < 2) {
+        await new Promise((done) => setTimeout(done, asked || Number(process.env.GEMINI_RETRY_MS ?? 4000) * (attempt + 1)));
+        waitMs += Date.now() - started;
+        continue;
+      }
+      if (daily) throw new GeminiError(`Today's free limit for ${model} is used up. It resets at midnight Pacific time.`, "DAILY_LIMIT");
+      if (res.status === 429) throw new GeminiError("The Gemini usage limit was reached. Wait a minute and try again.", "RATE_LIMIT");
       let message = "";
       try { message = [JSON.parse(detail)].flat()[0].error.message; } catch {}
       throw new GeminiError(`Gemini returned ${res.status}. ${message}`);
@@ -50,6 +62,8 @@ export async function generate(body: object, onText: (delta: string) => void): P
       lines.forEach(read);
     }
     read(buffer);
-    return { parts, usage };
+    const ms = Date.now() - started;
+    log(`Gemini ${model}: ${ms} ms, waited ${waitMs} ms, ${usage.input} tokens in, ${usage.output} out`);
+    return { parts, usage, timing: { ms, waitMs } };
   }
 }

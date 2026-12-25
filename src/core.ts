@@ -127,14 +127,17 @@ export async function search(userId: string, f: SearchFilters) {
   await restrict(userId, f.exclude_allergens);
   const s = await load_state(userId);
   const words = (f.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = (name: string) => words.every((w) => name.toLowerCase().includes(w));
+  // The query is a dish. Only if no dish anywhere has that name is it read as a restaurant's name,
+  // so "chicken biryani" never returns another chicken dish from a restaurant called Biryani Hub.
+  const isDish = [...dishes.values()].some((d) => matches(d.name));
   const hits = new Map<string, Dish[]>();
   for (const d of dishes.values()) {
     const r = restaurants.get(d.restaurant_id)!;
     if (blockedReasons(d, s.profile, s.extra).length) continue;
     if (f.cuisine && r.cuisine.toLowerCase() !== f.cuisine.toLowerCase()) continue;
     if (f.veg_only && d.veg_type !== "veg") continue;
-    const text = `${d.name} ${r.name}`.toLowerCase();
-    if (words.some((w) => !text.includes(w))) continue;
+    if (!matches(isDish ? d.name : r.name)) continue;
     if (d.price > (f.max_price ?? Infinity) || r.rating < (f.min_rating ?? 0)) continue;
     if (d.spice_level < (f.min_spice ?? 0) || d.spice_level > (f.max_spice ?? 5)) continue;
     if (etaMinutes(d, s.profile) > (f.max_eta_minutes ?? Infinity)) continue;

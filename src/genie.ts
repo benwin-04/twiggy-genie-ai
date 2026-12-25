@@ -7,7 +7,7 @@ import * as z from "zod";
 import { sessionUser } from "./api.js";
 import * as core from "./core.js";
 import { db } from "./db.js";
-import { generate, GeminiError, type Content, type Part } from "./gemini.js";
+import { generate, GeminiError, modelName, type Content, type Part } from "./gemini.js";
 import { allergensIn, isYes } from "./guards.js";
 import { HttpError, json, readJson, sha } from "./http.js";
 import { buildServer } from "./tools.js";
@@ -106,6 +106,7 @@ export async function runTurn(userId: string, message: string, emit: Emit) {
 
   const history: Content[] = [...chat.history, { role: "user", parts: [{ text: message }] }];
   const usage = { input: 0, output: 0 };
+  const timing = { calls: 0, ms: 0, waitMs: 0 };
   let toolCalls = 0;
   try {
     const system = await instructions(userId, state);
@@ -116,6 +117,9 @@ export async function runTurn(userId: string, message: string, emit: Emit) {
       }, (delta) => emit({ type: "text", delta }));
       usage.input += reply.usage.input;
       usage.output += reply.usage.output;
+      timing.calls++;
+      timing.ms += reply.timing.ms;
+      timing.waitMs += reply.timing.waitMs;
       const calls = reply.parts.filter((p) => p.functionCall);
       if (!reply.parts.length) {
         const text = "Sorry, I could not answer that. Please say it another way.";
@@ -147,7 +151,7 @@ export async function runTurn(userId: string, message: string, emit: Emit) {
   } finally {
     await client.close();
   }
-  emit({ type: "done", latency_ms: Date.now() - started, tool_calls: toolCalls, input_tokens: usage.input, output_tokens: usage.output });
+  emit({ type: "done", model: modelName(), latency_ms: Date.now() - started, model_calls: timing.calls, model_ms: timing.ms, wait_ms: timing.waitMs, tool_calls: toolCalls, input_tokens: usage.input, output_tokens: usage.output });
 }
 
 // ---- HTTP ----
@@ -184,7 +188,7 @@ export async function handleChat(req: IncomingMessage, res: ServerResponse, path
     await runTurn(userId, message, emit);
   } catch (e) {
     if (!(e instanceof GeminiError)) console.error(e);
-    emit({ type: "error", message: e instanceof GeminiError ? e.message : "Something went wrong. Please try again." });
+    emit({ type: "error", ...(e instanceof GeminiError ? { code: e.code, message: e.message } : { message: "Something went wrong. Please try again." }) });
   } finally {
     busy.delete(userId);
     res.end();

@@ -1,0 +1,70 @@
+# Architecture
+
+```mermaid
+flowchart LR
+  browser[Chat page] -->|chat| genie[Genie agent]
+  browser -->|REST| rest[REST API]
+  assistant[Outside AI assistant] -->|MCP with bearer token| tools[8 MCP tools]
+  genie <-->|function calls| gemini[Gemini API]
+  genie -->|in-process MCP client| tools
+  tools --> core[core.ts: every rule]
+  rest --> core
+  core --> pg[(Postgres on Neon)]
+  core --> data[(restaurants and dishes)]
+```
+
+One Node process serves the page, the REST API, the MCP endpoint and Genie.
+
+| File | Job |
+| --- | --- |
+| `src/core.ts` | search, cart, preview, order, and all safety rules |
+| `src/tools.ts` | the MCP tools, with typed input and output |
+| `src/api.ts` | sign-up, login, profile and REST routes |
+| `src/genie.ts` | the agent loop and the chat confirmation rules |
+| `src/guards.ts` | what counts as a yes, and allergies typed in chat |
+| `src/gemini.ts` | the model call, retries and rate limits |
+
+## Where safety lives
+
+The model chooses what to search for and what to suggest. It does not decide what is allowed.
+
+- **Allergens, diet, city, closed restaurants:** checked in `core.ts` when a dish is added and again when the order is placed. Every client goes through these checks.
+- **Injected instructions:** restaurant descriptions are dropped when the data is loaded, so no model sees them.
+- **Unknown allergen names:** rejected, not ignored.
+- **Profile:** only the signed-in user can change it. There is no tool for it.
+
+## Why the confirmation id lives in code
+
+A prompt can ask a model to wait for a yes, but cannot force it. So `preview_order` stores a row with the user, a hash of the cart, the warnings and a five-minute expiry. `place_order` works only if that row belongs to the user, is unused and unexpired, the cart is unchanged and still safe, and each warning has been acknowledged. It runs in a transaction that locks the user, so one id cannot place two orders.
+
+Genie adds what only a chat can know. The preview must come from an earlier turn, the latest message must be a plain yes, the code supplies the id, and an order above ₹2,000 or above budget needs a second yes. If the model previews the identical cart again, the earlier yes still counts.
+
+An outside assistant calling MCP directly is different: the server cannot see what its user typed. There the id proves a preview happened, not that a person agreed.
+
+## Ask or act
+
+This is the model's judgement, guided by the system prompt: ask one short question when the message does not say what to eat or could mean clearly different things, otherwise act. Code does not try to decide it, because the cost of a wrong guess is low: nothing is ordered without a preview and a yes.
+
+## State
+
+- Users, carts, confirmations, orders, sessions and chats are in Postgres. Passwords are hashed with scrypt; session and MCP tokens are stored as hashes.
+- Order status is worked out from the time the order was placed, so no background job is needed on a host that sleeps.
+- Chat history keeps the last 12 user messages.
+
+## Model
+
+Gemini, called over REST with function calling, set by `GEMINI_MODEL`. No model is trained or fine-tuned by this app. A small intent classifier was tried (`ml/train_intent.py`); it got only 8 of 19 new phrasings right, so the app does not use it.
+
+## Evaluation
+
+`eval/run.ts` plays a simulated user against the running server. `eval/grade.ts` checks the outcome against the dataset with its own copy of the rules, so a bug in the app's checks is not repeated in the grader. It grades actions (what was added, previewed and ordered), not wording.
+
+### A failure it caught
+
+While the grader was being tested with a rule-based stand-in for the model, "chicken biryani for two" ordered a Grilled Chicken Bowl. Search matched words against the dish and restaurant names together, and the restaurant was called Biryani Hub. Search now reads the query as a dish name, and as a restaurant name only when no dish is called that. A test covers it.
+
+## Limits
+
+- Delivery time uses the city centre unless the profile has coordinates.
+- The yes and allergy checks match common English and Hinglish wording.
+- The login limit and the one-message-at-a-time lock are per server instance.

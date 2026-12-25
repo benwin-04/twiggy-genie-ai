@@ -127,7 +127,9 @@ async function send(text) {
     } else if (event.type === "error") {
       show(el("div", { className: "msg model error", textContent: event.message }));
     } else if (event.type === "done") {
-      if (event.tool_calls) note(`${event.tool_calls} tool calls · ${(event.latency_ms / 1000).toFixed(1)} s`);
+      const seconds = (ms) => (ms / 1000).toFixed(1) + " s";
+      const waited = event.wait_ms > 500 ? ` · ${seconds(event.wait_ms)} of it waiting for Gemini` : "";
+      if (event.tool_calls || waited) note(`${event.tool_calls} tool calls · ${seconds(event.latency_ms)}${waited}`);
     }
   }
 

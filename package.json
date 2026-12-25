@@ -6,7 +6,8 @@
   "scripts": {
     "start": "tsx src/server.ts",
     "test": "tsx test/e2e.ts && tsx test/api.ts && tsx test/genie.ts",
-    "test:api": "tsx test/api.ts"
+    "test:api": "tsx test/api.ts",
+    "eval": "tsx eval/run.ts"
   },
   "keywords": [],
   "author": "",

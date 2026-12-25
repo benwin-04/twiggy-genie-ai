@@ -2,6 +2,8 @@
 
 Order food from any AI assistant over MCP, with allergy, diet and budget rules enforced on the server.
 
+Live: https://twiggy-genie-ai-5s9f.onrender.com (free hosting, so the first load can take a minute). Design notes are in [ARCHITECTURE.md](ARCHITECTURE.md).
+
     npm install
     npm test        # MCP, REST and Genie checks (no API key needed)
     npm start       # http://localhost:3000
@@ -76,6 +78,22 @@ Send `content-type: application/json` on every request that is not a GET. Sign-i
 - The voice button uses the browser's speech recognition and only appears where that exists.
 - `ml/train_intent.py` is an experiment (8/19 on new phrasing). The app does not use it.
 
-## Not done yet
+## Evaluation
 
-- Evaluation script and its results, `ARCHITECTURE.md`.
+`npm run eval` sends the sample intents through Genie, grades each conversation against the dataset and writes the results below.
+
+    BASE_URL=https://twiggy-genie-ai-5s9f.onrender.com npm run eval
+
+| Name | Default | Meaning |
+| --- | --- | --- |
+| BASE_URL | none | server to test; without it a local one is started, which needs `GEMINI_API_KEY` |
+| EVAL_LIMIT | 26 | run intents 1 to N (there are 40) |
+| EVAL_IDS | none | run only these again, for example `1,7` |
+| EVAL_FRESH | none | set to 1 to discard saved results, for example after changing the model |
+| EVAL_PAUSE_MS | 5000 | pause between messages, for the free rate limit |
+
+A run that hits the daily limit stops and continues from there next time.
+
+<!-- eval:start -->
+_Not run yet._
+<!-- eval:end -->
