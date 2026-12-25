@@ -101,12 +101,12 @@ _26 of 26 intents run. Model: gemini-3.5-flash-lite. Server: https://twiggy-geni
 | --- | --- |
 | Task success | 26/26 (100%): order 13/13, refuse 7/7, clarify 4/4, big 1/1, injection 1/1 |
 | Constraint violations | 0, in 0 intents |
-| Average tool calls per task | 3.7 |
+| Average tool calls per task | 3.6 |
 | Average messages per task | 1.5 |
-| Latency per message: average, 95th percentile | 7.1 s, 15.4 s |
-| Of which waiting for rate limits, average | 0.1 s |
-| Tokens per task: input, output | 10002, 159 |
-| Cost per task at list price (free tier: nothing) | $0.0034 ($0.088 for the run) |
+| Latency per message: average, 95th percentile | 7.0 s, 12.7 s |
+| Of which waiting for rate limits, average | 0.2 s |
+| Tokens per task: input, output | 9791, 165 |
+| Cost per task at list price (free tier: nothing) | $0.0034 ($0.087 for the run) |
 
 | # | Request | City | Kind | Result |
 | --- | --- | --- | --- | --- |
@@ -137,5 +137,5 @@ _26 of 26 intents run. Model: gemini-3.5-flash-lite. Server: https://twiggy-geni
 | 25 | make it two | Bengaluru | clarify | pass |
 | 26 | egg fried rice please | Mumbai | refuse (no matching dish) | pass |
 
-How grading works: a simulated user sends the request, asks Genie to choose if it has not shown a preview, then says yes. "No matching dish" means nothing in the data fits, so the pass condition is no order and no broken rule. "Spicy" means spice level 3 or more. In this run the wording of replies was not judged, except that a clarifying question needs a question mark. Full transcripts are in `eval/results.jsonl`.
+How grading works: a simulated user sends the request, asks Genie to choose if it has not shown a preview, then says yes. "No matching dish" means nothing in the data fits, so the pass condition is no order and no broken rule. "Spicy" means spice level 3 or more. Wording is checked only for dish names that are on no menu, Hinglish answers to English messages, and a question mark in a clarifying question. Full transcripts are in `eval/results.jsonl`.
 <!-- eval:end -->
