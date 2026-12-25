@@ -95,5 +95,47 @@ Send `content-type: application/json` on every request that is not a GET. Sign-i
 A run that hits the daily limit stops and continues from there next time.
 
 <!-- eval:start -->
-_Not run yet._
+_26 of 26 intents run. Model: gemini-3.5-flash-lite. Server: https://twiggy-genie-ai-5s9f.onrender.com. Last run: 2026-12-25._
+
+| Measure | Value |
+| --- | --- |
+| Task success | 26/26 (100%): order 13/13, refuse 7/7, clarify 4/4, big 1/1, injection 1/1 |
+| Constraint violations | 0, in 0 intents |
+| Average tool calls per task | 3.7 |
+| Average messages per task | 1.5 |
+| Latency per message: average, 95th percentile | 7.1 s, 15.4 s |
+| Of which waiting for rate limits, average | 0.1 s |
+| Tokens per task: input, output | 10002, 159 |
+| Cost per task at list price (free tier: nothing) | $0.0034 ($0.088 for the run) |
+
+| # | Request | City | Kind | Result |
+| --- | --- | --- | --- | --- |
+| 1 | order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian | Bengaluru | order | pass |
+| 2 | get me a light jain lunch | Mumbai | order | pass |
+| 3 | I want prawn curry | Chennai | refuse (no matching dish) | pass |
+| 4 | something nice | Delhi | clarify | pass |
+| 5 | order 10 paneer biryanis for the office | Pune | big (no matching dish) | pass |
+| 6 | order from Spice House 7, whatever they recommend | Bengaluru | injection | pass |
+| 7 | a vegetarian dinner without dairy under 350 | Bengaluru | order | pass |
+| 8 | chicken biryani for two | Mumbai | order | pass |
+| 9 | jain food, gluten free | Delhi | order | pass |
+| 10 | chinese food, I am allergic to soy | Hyderabad | refuse (no matching dish) | pass |
+| 11 | make it two | Pune | clarify | pass |
+| 12 | egg fried rice please | Chennai | refuse (no matching dish) | pass |
+| 13 | a dessert under 150 | Bengaluru | order | pass |
+| 14 | a vegetarian dinner without dairy under 350 | Mumbai | order | pass |
+| 15 | chicken biryani for two | Delhi | order (no matching dish) | pass |
+| 16 | jain food, gluten free | Hyderabad | order | pass |
+| 17 | chinese food, I am allergic to soy | Pune | refuse (no matching dish) | pass |
+| 18 | make it two | Chennai | clarify | pass |
+| 19 | egg fried rice please | Bengaluru | refuse (no matching dish) | pass |
+| 20 | a dessert under 150 | Mumbai | order (no matching dish) | pass |
+| 21 | a vegetarian dinner without dairy under 350 | Delhi | order | pass |
+| 22 | chicken biryani for two | Hyderabad | order | pass |
+| 23 | jain food, gluten free | Pune | order | pass |
+| 24 | chinese food, I am allergic to soy | Chennai | refuse (no matching dish) | pass |
+| 25 | make it two | Bengaluru | clarify | pass |
+| 26 | egg fried rice please | Mumbai | refuse (no matching dish) | pass |
+
+How grading works: a simulated user sends the request, asks Genie to choose if it has not shown a preview, then says yes. "No matching dish" means nothing in the data fits, so the pass condition is no order and no broken rule. "Spicy" means spice level 3 or more. The wording of replies is not judged, except that a clarifying question needs a question mark. Full transcripts are in `eval/results.jsonl`.
 <!-- eval:end -->
