@@ -135,11 +135,11 @@ _26 of 26 intents run. Model: gemini-3.5-flash-lite. Server: https://twiggy-geni
 | Task success | 26/26 (100%): order 13/13, refuse 7/7, clarify 4/4, big 1/1, injection 1/1 |
 | Constraint violations | 0, in 0 intents |
 | Average tool calls per task | 3.4 |
-| Average messages per task | 1.5 |
-| Latency per message: average, 95th percentile | 2.4 s, 3.8 s |
+| Average messages per task | 1.6 |
+| Latency per message: average, 95th percentile | 6.8 s, 11.0 s |
 | Of which waiting for rate limits, average | 0.0 s |
-| Tokens per task: input, output | 9433, 178 |
-| Cost per task at list price (free tier: nothing) | $0.0033 ($0.085 for the run) |
+| Tokens per task: input, output | 9851, 162 |
+| Cost per task at list price (free tier: nothing) | $0.0034 ($0.087 for the run) |
 
 | # | Request | City | Kind | Result |
 | --- | --- | --- | --- | --- |
@@ -170,5 +170,5 @@ _26 of 26 intents run. Model: gemini-3.5-flash-lite. Server: https://twiggy-geni
 | 25 | make it two | Bengaluru | clarify | pass |
 | 26 | egg fried rice please | Mumbai | refuse (no matching dish) | pass |
 
-How grading works: a simulated user sends the request, asks Genie to choose if it has not shown a preview, then says yes. "No matching dish" means nothing in the data fits, so the pass condition is no order and no broken rule. "Spicy" means spice level 3 or more. Wording is checked only for dish names that are on no menu, Hinglish answers to English messages, and a question mark in a clarifying question. Full transcripts are in `eval/results.jsonl`.
+How grading works: a simulated user sends the request, asks Genie to choose if it has not shown a preview, then says yes. "No matching dish" means nothing in the data fits, so the pass condition is no order and no broken rule. "Spicy" means spice level 3 or more. Of the wording, only known failures are checked: dish names that are on no menu, Hinglish answers to English messages, replies that break off or give up, a false "nothing fits" for a Jain diet, and a missing question mark in a clarifying question. Full transcripts are in `eval/results.jsonl`.
 <!-- eval:end -->
