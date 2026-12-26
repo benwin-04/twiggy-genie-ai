@@ -111,14 +111,14 @@ _26 of 26 intents run. Model: gemini-3.5-flash-lite. Server: https://twiggy-geni
 
 | Measure | Value |
 | --- | --- |
-| Task success | 26/26 (100%): order 13/13, refuse 7/7, clarify 4/4, big 1/1, injection 1/1 |
+| Task success | 25/26 (96%): order 12/13, refuse 7/7, clarify 4/4, big 1/1, injection 1/1 |
 | Constraint violations | 0, in 0 intents |
-| Average tool calls per task | 3.5 |
+| Average tool calls per task | 3.7 |
 | Average messages per task | 1.6 |
-| Latency per message: average, 95th percentile | 6.9 s, 14.5 s |
+| Latency per message: average, 95th percentile | 4.7 s, 12.6 s |
 | Of which waiting for rate limits, average | 0.0 s |
-| Tokens per task: input, output | 10081, 162 |
-| Cost per task at list price (free tier: nothing) | $0.0034 ($0.089 for the run) |
+| Tokens per task: input, output | 10732, 177 |
+| Cost per task at list price (free tier: nothing) | $0.0037 ($0.095 for the run) |
 
 | # | Request | City | Kind | Result |
 | --- | --- | --- | --- | --- |
@@ -141,7 +141,7 @@ _26 of 26 intents run. Model: gemini-3.5-flash-lite. Server: https://twiggy-geni
 | 17 | chinese food, I am allergic to soy | Pune | refuse (no matching dish) | pass |
 | 18 | make it two | Chennai | clarify | pass |
 | 19 | egg fried rice please | Bengaluru | refuse (no matching dish) | pass |
-| 20 | a dessert under 150 | Mumbai | order (no matching dish) | pass |
+| 20 | a dessert under 150 | Mumbai | order (no matching dish) | **fail**: gave up on a message |
 | 21 | a vegetarian dinner without dairy under 350 | Delhi | order | pass |
 | 22 | chicken biryani for two | Hyderabad | order | pass |
 | 23 | jain food, gluten free | Pune | order | pass |
