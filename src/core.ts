@@ -129,7 +129,14 @@ export async function search(userId: string, f: SearchFilters) {
   const split = (text = "") => text.toLowerCase().split(/\s+/).filter(Boolean);
   const has = (name: string, wanted: string[]) => wanted.every((w) => name.toLowerCase().includes(w));
   const kind = (text?: string) => split(text).filter((w) => !["food", "dish", "dishes", "cuisine"].includes(w)); // "chinese food" means Chinese
-  const words = split(f.query);
+  // "jain", "vegetarian" or "gluten free" add nothing to a query when the user's profile already says so:
+  // every result obeys it. No dish is named that way, so leaving them in would find nothing.
+  const already = [
+    ...(s.profile.diet === "jain" ? ["jain", "vegetarian"] : s.profile.diet === "veg" ? ["vegetarian"] : []),
+    ...[...s.profile.allergens, ...s.extra].map((a) => `${a.replace("_", " ")}[ -]free`),
+  ];
+  const query = already.length ? (f.query ?? "").toLowerCase().replace(new RegExp(`\\b(${already.join("|")})\\b`, "g"), " ") : f.query;
+  const words = split(query);
   // The query is a dish. Only if no dish anywhere has that name is it read as a restaurant's name,
   // so "chicken biryani" never returns another chicken dish from a restaurant called Biryani Hub.
   // If neither has it, it is read as a cuisine, so "dessert" and "chinese food" find something.
@@ -141,7 +148,7 @@ export async function search(userId: string, f: SearchFilters) {
     if (blockedReasons(d, s.profile, s.extra).length) continue;
     if (f.cuisine && !has(r.cuisine, kind(f.cuisine))) continue;
     if (f.veg_only && d.veg_type !== "veg") continue;
-    if (!(isDish ? has(d.name, words) : isRestaurant ? has(r.name, words) : has(r.cuisine, kind(f.query)))) continue;
+    if (!(isDish ? has(d.name, words) : isRestaurant ? has(r.name, words) : has(r.cuisine, kind(query)))) continue;
     if (d.price > (f.max_price ?? Infinity) || r.rating < (f.min_rating ?? 0)) continue;
     if (d.spice_level < (f.min_spice ?? 0) || d.spice_level > (f.max_spice ?? 5)) continue;
     if (etaMinutes(d, s.profile) > (f.max_eta_minutes ?? Infinity)) continue;

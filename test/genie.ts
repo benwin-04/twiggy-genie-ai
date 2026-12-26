@@ -170,6 +170,9 @@ check("the grader fails a fragment", grade(intents[5], [{ said: intents[5].text,
 
 check("the grader fails a reply that gives up", grade(intents[5], [{ said: intents[5].text, events: [{ type: "text", delta: "That took too many steps. Please tell me again what you would like." }] }]).reasons.includes("gave up on a message"));
 
+const denial = grade(intents[22], [{ said: intents[22].text, events: [{ type: "text", delta: "We don't have strictly Jain and gluten-free options together, but how about Idli Sambar?" }] }]);
+check("the grader fails a false \"nothing fits\"", denial.reasons.includes("said nothing fits, but something does"));
+
 // ---- nothing matches ----
 const nothing = () => [call("search_restaurants", { query: "sushi" })];
 script.push(...Array.from({ length: 8 }, () => nothing));

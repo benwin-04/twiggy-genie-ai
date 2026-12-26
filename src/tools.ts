@@ -23,7 +23,7 @@ export function buildServer(userId: string) {
       }
     });
 
-  tool("search_restaurants", "Find open restaurants with dishes that are safe for this user. query is a dish name, a restaurant name or a cuisine.",
+  tool("search_restaurants", "Find open restaurants with dishes that are safe for this user. query is a dish name, a restaurant name or a cuisine. Every result already obeys this user's diet and allergies, so leave those words out of query.",
     {
       query: z.string().optional().describe("Dish name, restaurant name or cuisine."),
       cuisine: z.string().optional().describe("South Indian, North Indian, Chinese, Biryani, Street Food, Healthy, Seafood or Desserts."),

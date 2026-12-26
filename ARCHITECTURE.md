@@ -71,6 +71,8 @@ A later run also reported 26 of 26, but the first answer to "a dessert under 150
 
 The stricter grader then caught the other dessert request. Mumbai has no dessert dish at all, and Genie searched eight times until it ran out of steps. Searching is now capped at five per message in code, and if nothing was found when the steps run out, the reply says that.
 
+Reading a 26 of 26 run showed Genie telling a Jain user with a gluten allergy that nothing fitted, and then offering dishes that did. Searching "jain food" matched no name. Search now ignores diet and allergy words the profile already covers, the model is told that results are already filtered, and the grader checks for this.
+
 ## Limits
 
 - Genie's free text is not checked while it runs, so it could still name a dish that does not exist. The cart, the preview card and orders only ever hold real dishes.

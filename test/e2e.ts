@@ -71,6 +71,9 @@ for (const query of ["dessert", "chinese food", "south indian"]) {
   const found = (await a.call("search_restaurants", { query })).data.restaurants;
   check(`"${query}" is found as a cuisine`, found.length && found.every((r: any) => r.cuisine.toLowerCase().includes(query.split(" ")[0])));
 }
+const jain = await connect({ diet: "jain", allergens: ["gluten"], city: "Pune", budget: 500 });
+check("a jain user can search in their own words", (await jain.call("search_restaurants", { query: "jain food gluten free" })).data.restaurants.length);
+check("for anyone else those words are not silently dropped", !(await a.call("search_restaurants", { query: "jain" })).data.restaurants.length);
 check("a cuisine filter accepts the singular", (await a.call("search_restaurants", { cuisine: "Dessert" })).data.restaurants.length);
 
 await a.call("add_to_cart", { dish_id: dish });
