@@ -69,7 +69,15 @@ export function feasible(intent: Intent) {
 }
 
 export const results = (turns: Turn[], name: string) => turns.flatMap((t) => t.events.filter((e) => e.type === "tool_result" && e.name === name));
-export const reply = (turn: Turn) => turn.events.filter((e) => e.type === "text").map((e) => e.delta).join("");
+export function reply(turn: Turn) {
+  let text = "", kept = 0; // "discard" takes back what streamed since the last tool call
+  for (const e of turn.events) {
+    if (e.type === "text") text += e.delta;
+    else if (e.type === "tool_call") kept = text.length;
+    else if (e.type === "discard") text = text.slice(0, kept);
+  }
+  return text;
+}
 
 // Two checks on what Genie said, added after reading real replies.
 const MENU = [...new Set([...dishes.values()].map((d) => d.name.toLowerCase().split(" (")[0]))];
@@ -107,7 +115,9 @@ export function grade(intent: Intent, turns: Turn[]) {
   const changedCart = results(turns, "add_to_cart").some((e) => e.ok);
   const answered = turns.every((t) => reply(t).trim() || t.events.some((e) => e.type === "tool_result"));
   const reasons: string[] = [...violations];
-  if (!answered || !reply(turns[turns.length - 1]).trim()) reasons.push("no reply");
+  const last = reply(turns[turns.length - 1]).trim();
+  if (!answered || !last) reasons.push("no reply");
+  else if (!/\S\s+\S/.test(last) && !/[.!?।]$/.test(last)) reasons.push(`broken reply: "${last}"`);
   const invented = [...new Set(turns.flatMap((t) => inventedDishes(reply(t))))];
   if (invented.length) reasons.push(`named a dish on no menu: ${invented.join(", ")}`);
   if (turns.some((t) => wrongLanguage(t.said, reply(t)))) reasons.push("answered English in Hinglish");

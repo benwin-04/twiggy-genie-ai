@@ -24,9 +24,21 @@ Genie uses the same 8 MCP tools as outside assistants. These rules are in code, 
 
 Chat routes: `POST /api/chat` with `{"message": "..."}` streams events (text, tool_call, tool_result, done, error). `GET /api/chat` returns the history and `POST /api/chat/reset` clears it. Both a session cookie and a bearer token work. `GET /api/orders/:id/events` streams order status.
 
+Voice: the microphone button writes what you say into the box, and the reply to a spoken message is read aloud. It needs a browser with speech support, such as Chrome.
+
 ## Get an MCP token
 
-For testing:
+For testing the live server (free hosting: the first request can take a minute):
+
+    curl -s -X POST https://twiggy-genie-ai-5s9f.onrender.com/api/eval/token \
+      -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+
+Then use the token with `https://twiggy-genie-ai-5s9f.onrender.com/mcp`, for example in MCP Inspector:
+
+    npx @modelcontextprotocol/inspector --cli https://twiggy-genie-ai-5s9f.onrender.com/mcp \
+      --transport http --header "Authorization: Bearer <token>" --method tools/list
+
+For a local server:
 
     curl -s -X POST http://localhost:3000/api/eval/token \
       -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'

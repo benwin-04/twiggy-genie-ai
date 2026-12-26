@@ -94,10 +94,13 @@ function previewCard(p) {
 }
 
 let sending = false;
+let spoken = false; // the message in the box came from the microphone
 async function send(text) {
   text = text.trim();
   if (!text || sending) return;
   sending = true;
+  const aloud = spoken && "speechSynthesis" in window; // answer a spoken message out loud
+  spoken = false;
   $("#send").disabled = true;
   $("#input").value = "";
   $("#chips").hidden = true;
@@ -111,6 +114,9 @@ async function send(text) {
       reply ??= bubble("model");
       reply.textContent += event.delta;
       messages.scrollTop = messages.scrollHeight;
+    } else if (event.type === "discard") {
+      reply?.remove();
+      reply = null;
     } else if (event.type === "tool_call") {
       reply = null;
       trace = show(el("details", { className: "trace" }, el("summary", { textContent: `${event.name} …` }), el("pre", { textContent: "asked: " + JSON.stringify(event.args) })));
@@ -151,6 +157,12 @@ async function send(text) {
   } finally {
     waiting.remove();
     if (preview) previewCard(preview); // shown last, under Genie's words
+    if (aloud && reply) {
+      const speech = new SpeechSynthesisUtterance(reply.textContent);
+      speech.lang = "en-IN";
+      speechSynthesis.cancel();
+      speechSynthesis.speak(speech);
+    }
     sending = false;
     $("#send").disabled = false;
     loadCart();
@@ -235,7 +247,7 @@ if (Speech) {
   $("#mic").onclick = () => {
     const listener = new Speech();
     listener.lang = "en-IN";
-    listener.onresult = (event) => { $("#input").value = event.results[0][0].transcript; $("#input").focus(); }; // the user still presses Send
+    listener.onresult = (event) => { $("#input").value = event.results[0][0].transcript; spoken = true; $("#input").focus(); }; // the user still presses Send
     listener.onerror = () => note("Could not hear that. Check the microphone permission.");
     listener.start();
   };

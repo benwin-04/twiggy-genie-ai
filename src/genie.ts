@@ -110,6 +110,7 @@ export async function runTurn(userId: string, message: string, emit: Emit) {
   let toolCalls = 0;
   try {
     const system = await instructions(userId, state);
+    let retried = false;
     for (let step = 0; ; step++) {
       const reply = await generate({
         systemInstruction: { parts: [{ text: system }] }, contents: history, tools,
@@ -121,10 +122,14 @@ export async function runTurn(userId: string, message: string, emit: Emit) {
       timing.ms += reply.timing.ms;
       timing.waitMs += reply.timing.waitMs;
       const calls = reply.parts.filter((p) => p.functionCall);
-      if (!reply.parts.length) {
-        const text = "Sorry, I could not answer that. Please say it another way.";
+      // The model sometimes answers with nothing or a fragment such as "oot". Ask once more, then say so plainly.
+      const said = reply.parts.filter((p) => !p.thought).map((p) => p.text ?? "").join("").trim();
+      if (!calls.length && !/\S\s+\S/.test(said) && !/[.!?।]$/.test(said)) {
+        emit({ type: "discard" });
+        if (!retried) { retried = true; continue; }
+        const text = "Sorry, my reply did not come through. Your cart and orders are on screen; please say that again.";
         emit({ type: "text", delta: text });
-        reply.parts.push({ text });
+        reply.parts = [{ text }];
       }
       history.push({ role: "model", parts: reply.parts });
       if (!calls.length) break;

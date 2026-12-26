@@ -65,6 +65,8 @@ While the grader was being tested with a rule-based stand-in for the model, "chi
 
 The first real run (commit `ef44bca`) passed 26 of 26 while the grader looked only at actions. Reading the replies showed two failures. Asked for egg fried rice by someone with an egg allergy, Genie offered "chicken fried rice" and "veg fried rice", which are on no menu. And it answered one English message in Hinglish. The system prompt now says to name only dishes a tool returned and to reply in English unless the user writes Hinglish, and the grader checks both. The results in the README show the latest run.
 
+The next run reported 26 of 26, but one reply (Spice House 7) was only the fragment "oot", which the grader had counted as an answer. Genie now discards such a fragment and asks the model once more, and the grader fails it.
+
 ## Limits
 
 - Genie's free text is not checked while it runs, so it could still name a dish that does not exist. The cart, the preview card and orders only ever hold real dishes.

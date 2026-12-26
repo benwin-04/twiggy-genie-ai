@@ -159,6 +159,15 @@ script.push(() => [call("add_to_cart", { dish_id: dairy.id })], say("That has da
 check("an allergy typed in chat blocks the dish, even if the model ignores it", (await chitra.chat("no dairy please")).results("add_to_cart")[0].error.includes("ALLERGEN:dairy"));
 check("the model is told about it", seen.at(-1).body.systemInstruction.parts[0].text.includes("dairy"));
 
+// ---- a broken reply ----
+const { reply, grade, intents } = await import("../eval/grade.js");
+script.push(say("oot"), say("Which dish would you like?"));
+const mended = await chitra.chat("surprise me");
+check("a fragment is thrown away and asked again", reply({ said: "", events: mended.events }) === "Which dish would you like?");
+script.push(say("oot"), say("oot"));
+check("two fragments give a plain apology", reply({ said: "", events: (await chitra.chat("surprise me")).events }).startsWith("Sorry, my reply"));
+check("the grader fails a fragment", grade(intents[5], [{ said: intents[5].text, events: [{ type: "text", delta: "oot\n" }] }]).reasons.includes('broken reply: "oot"'));
+
 // ---- failures ----
 script.push(() => 429, say("Hello."));
 check("a rate limit is retried", (await chitra.chat("hi")).text === "Hello.");
