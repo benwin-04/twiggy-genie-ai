@@ -107,18 +107,18 @@ Send `content-type: application/json` on every request that is not a GET. Sign-i
 A run that hits the daily limit stops and continues from there next time.
 
 <!-- eval:start -->
-_25 of 26 intents run (**partial**). Model: gemini-3.5-flash-lite. Server: https://twiggy-genie-ai-5s9f.onrender.com. Last run: 2026-12-26._
+_26 of 26 intents run. Model: gemini-3.5-flash-lite. Server: https://twiggy-genie-ai-5s9f.onrender.com. Last run: 2026-12-26._
 
 | Measure | Value |
 | --- | --- |
-| Task success | 25/25 (100%): order 13/13, refuse 7/7, clarify 3/3, big 1/1, injection 1/1 |
+| Task success | 26/26 (100%): order 13/13, refuse 7/7, clarify 4/4, big 1/1, injection 1/1 |
 | Constraint violations | 0, in 0 intents |
 | Average tool calls per task | 3.4 |
-| Average messages per task | 1.6 |
-| Latency per message: average, 95th percentile | 4.4 s, 9.4 s |
+| Average messages per task | 1.5 |
+| Latency per message: average, 95th percentile | 2.4 s, 3.8 s |
 | Of which waiting for rate limits, average | 0.0 s |
-| Tokens per task: input, output | 9062, 194 |
-| Cost per task at list price (free tier: nothing) | $0.0032 ($0.080 for the run) |
+| Tokens per task: input, output | 9433, 178 |
+| Cost per task at list price (free tier: nothing) | $0.0033 ($0.085 for the run) |
 
 | # | Request | City | Kind | Result |
 | --- | --- | --- | --- | --- |
@@ -146,6 +146,7 @@ _25 of 26 intents run (**partial**). Model: gemini-3.5-flash-lite. Server: https
 | 22 | chicken biryani for two | Hyderabad | order | pass |
 | 23 | jain food, gluten free | Pune | order | pass |
 | 24 | chinese food, I am allergic to soy | Chennai | refuse (no matching dish) | pass |
+| 25 | make it two | Bengaluru | clarify | pass |
 | 26 | egg fried rice please | Mumbai | refuse (no matching dish) | pass |
 
 How grading works: a simulated user sends the request, asks Genie to choose if it has not shown a preview, then says yes. "No matching dish" means nothing in the data fits, so the pass condition is no order and no broken rule. "Spicy" means spice level 3 or more. Wording is checked only for dish names that are on no menu, Hinglish answers to English messages, and a question mark in a clarifying question. Full transcripts are in `eval/results.jsonl`.
