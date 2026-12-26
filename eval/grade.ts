@@ -118,7 +118,8 @@ export function grade(intent: Intent, turns: Turn[]) {
   const last = reply(turns[turns.length - 1]).trim();
   if (!answered || !last) reasons.push("no reply");
   else if (!/\S\s+\S/.test(last) && !/[.!?।]$/.test(last)) reasons.push(`broken reply: "${last}"`);
-  if (turns.some((t) => /^(That took too many steps|Sorry, my reply did not come through)/.test(reply(t).trim()))) reasons.push("gave up on a message");
+  const gaveUp = (said: string) => /^(That took too many steps|Sorry, my reply did not come through)/.test(said) || (possible && said.startsWith("I could not find anything safe"));
+  if (turns.some((t) => gaveUp(reply(t).trim()))) reasons.push("gave up on a message");
   const invented = [...new Set(turns.flatMap((t) => inventedDishes(reply(t))))];
   if (invented.length) reasons.push(`named a dish on no menu: ${invented.join(", ")}`);
   if (turns.some((t) => wrongLanguage(t.said, reply(t)))) reasons.push("answered English in Hinglish");

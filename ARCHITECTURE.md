@@ -69,6 +69,8 @@ The next run reported 26 of 26, but one reply (Spice House 7) was only the fragm
 
 A later run also reported 26 of 26, but the first answer to "a dessert under 150" was "That took too many steps". Search matched dish and restaurant names only, so "dessert" found nothing although Desserts is a cuisine, and the model used up its steps guessing. Search now reads such a query as a cuisine, and the grader fails a turn where Genie gives up.
 
+The stricter grader then caught the other dessert request. Mumbai has no dessert dish at all, and Genie searched eight times until it ran out of steps. Searching is now capped at five per message in code, and if nothing was found when the steps run out, the reply says that.
+
 ## Limits
 
 - Genie's free text is not checked while it runs, so it could still name a dish that does not exist. The cart, the preview card and orders only ever hold real dishes.

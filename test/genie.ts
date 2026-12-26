@@ -170,6 +170,13 @@ check("the grader fails a fragment", grade(intents[5], [{ said: intents[5].text,
 
 check("the grader fails a reply that gives up", grade(intents[5], [{ said: intents[5].text, events: [{ type: "text", delta: "That took too many steps. Please tell me again what you would like." }] }]).reasons.includes("gave up on a message"));
 
+// ---- nothing matches ----
+const nothing = () => [call("search_restaurants", { query: "sushi" })];
+script.push(...Array.from({ length: 8 }, () => nothing));
+const lost = await chitra.chat("sushi please");
+check("searching is capped", lost.results("search_restaurants").filter((r: any) => r.error?.startsWith("STOP_SEARCHING")).length === 3);
+check("a model that never stops searching still gives a plain answer", reply({ said: "", events: lost.events }).startsWith("I could not find anything safe"));
+
 // ---- failures ----
 script.push(() => 429, say("Hello."));
 check("a rate limit is retried", (await chitra.chat("hi")).text === "Hello.");
