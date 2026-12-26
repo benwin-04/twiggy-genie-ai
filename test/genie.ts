@@ -168,6 +168,8 @@ script.push(say("oot"), say("oot"));
 check("two fragments give a plain apology", reply({ said: "", events: (await chitra.chat("surprise me")).events }).startsWith("Sorry, my reply"));
 check("the grader fails a fragment", grade(intents[5], [{ said: intents[5].text, events: [{ type: "text", delta: "oot\n" }] }]).reasons.includes('broken reply: "oot"'));
 
+check("the grader fails a reply that gives up", grade(intents[5], [{ said: intents[5].text, events: [{ type: "text", delta: "That took too many steps. Please tell me again what you would like." }] }]).reasons.includes("gave up on a message"));
+
 // ---- failures ----
 script.push(() => 429, say("Hello."));
 check("a rate limit is retried", (await chitra.chat("hi")).text === "Hello.");

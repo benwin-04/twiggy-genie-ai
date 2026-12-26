@@ -126,18 +126,22 @@ export type SearchFilters = { query?: string; cuisine?: string; veg_only?: boole
 export async function search(userId: string, f: SearchFilters) {
   await restrict(userId, f.exclude_allergens);
   const s = await load_state(userId);
-  const words = (f.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-  const matches = (name: string) => words.every((w) => name.toLowerCase().includes(w));
+  const split = (text = "") => text.toLowerCase().split(/\s+/).filter(Boolean);
+  const has = (name: string, wanted: string[]) => wanted.every((w) => name.toLowerCase().includes(w));
+  const kind = (text?: string) => split(text).filter((w) => !["food", "dish", "dishes", "cuisine"].includes(w)); // "chinese food" means Chinese
+  const words = split(f.query);
   // The query is a dish. Only if no dish anywhere has that name is it read as a restaurant's name,
   // so "chicken biryani" never returns another chicken dish from a restaurant called Biryani Hub.
-  const isDish = [...dishes.values()].some((d) => matches(d.name));
+  // If neither has it, it is read as a cuisine, so "dessert" and "chinese food" find something.
+  const isDish = [...dishes.values()].some((d) => has(d.name, words));
+  const isRestaurant = !isDish && [...restaurants.values()].some((r) => has(r.name, words));
   const hits = new Map<string, Dish[]>();
   for (const d of dishes.values()) {
     const r = restaurants.get(d.restaurant_id)!;
     if (blockedReasons(d, s.profile, s.extra).length) continue;
-    if (f.cuisine && r.cuisine.toLowerCase() !== f.cuisine.toLowerCase()) continue;
+    if (f.cuisine && !has(r.cuisine, kind(f.cuisine))) continue;
     if (f.veg_only && d.veg_type !== "veg") continue;
-    if (!matches(isDish ? d.name : r.name)) continue;
+    if (!(isDish ? has(d.name, words) : isRestaurant ? has(r.name, words) : has(r.cuisine, kind(f.query)))) continue;
     if (d.price > (f.max_price ?? Infinity) || r.rating < (f.min_rating ?? 0)) continue;
     if (d.spice_level < (f.min_spice ?? 0) || d.spice_level > (f.max_spice ?? 5)) continue;
     if (etaMinutes(d, s.profile) > (f.max_eta_minutes ?? Infinity)) continue;
@@ -205,24 +209,32 @@ export async function preview(userId: string) {
   });
 }
 
-export async function placeOrder(userId: string, confirmationId: string, acknowledged: string[] = []) {
-  const orderId = await db.tx(async (q) => {
+// askFirst is for assistants: the first try on a cart with warnings is refused even if they are already
+// acknowledged, so the second ask cannot be skipped. A person pressing a button does not need it.
+export async function placeOrder(userId: string, confirmationId: string, acknowledged: string[] = [], askFirst = false) {
+  const outcome = await db.tx(async (q) => {
     const s = await load_state(userId, q, true);
     const c = UUID.test(confirmationId) ? (await q("SELECT * FROM confirmations WHERE id = $1 AND user_id = $2", [confirmationId, userId]))[0] : undefined;
     if (!c || c.used) throw new Rejected("INVALID_CONFIRMATION: call preview_order first");
     if (Date.now() > new Date(c.expires_at).getTime()) throw new Rejected("CONFIRMATION_EXPIRED: preview again");
     assertCartSafe(s);
     if (c.cart_hash !== cartHash(s)) throw new Rejected("CART_CHANGED: preview again");
-    const missing = (c.warnings as string[]).filter((w) => !acknowledged.includes(w));
-    if (missing.length) throw new Rejected(`ASK_USER_AGAIN: ${missing.join(", ")}. Only after the user agrees, resend with acknowledge_warnings.`);
+    const warnings = c.warnings as string[];
+    const firstTry = askFirst && warnings.length > 0 &&
+      !(await q("SELECT 1 FROM confirmations WHERE user_id = $1 AND cart_hash = $2 AND asked AND NOT used AND expires_at > now()", [userId, c.cart_hash])).length;
+    if (firstTry || warnings.some((w) => !acknowledged.includes(w))) {
+      await q("UPDATE confirmations SET asked = true WHERE id = $1", [confirmationId]);
+      return { ask: warnings }; // returned, not thrown, so the mark is kept
+    }
     const cart = cartView(s);
     const id = randomUUID();
-    await q("UPDATE confirmations SET used = true WHERE id = $1", [confirmationId]);
+    await q("UPDATE confirmations SET used = true WHERE user_id = $1", [userId]); // the cart is gone, so every preview is
     await q("INSERT INTO orders (id, user_id, items, total) VALUES ($1, $2, $3, $4)", [id, userId, JSON.stringify(cart.items), cart.total]);
     await q("UPDATE users SET cart = '{}', extra = '[]' WHERE id = $1", [userId]);
-    return id;
+    return { id };
   });
-  return trackOrder(userId, orderId);
+  if ("ask" in outcome) throw new Rejected(`ASK_USER_AGAIN: ${outcome.ask!.join(", ")}. Only after the user agrees, resend with acknowledge_warnings.`);
+  return trackOrder(userId, outcome.id);
 }
 
 // Status is derived from timestamps, so no background timer is needed on a scale-to-zero host.

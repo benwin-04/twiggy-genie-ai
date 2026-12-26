@@ -39,7 +39,7 @@ A prompt can ask a model to wait for a yes, but cannot force it. So `preview_ord
 
 Genie adds what only a chat can know. The preview must come from an earlier turn, the latest message must be a plain yes, the code supplies the id, and an order above ₹2,000 or above budget needs a second yes. If the model previews the identical cart again, the earlier yes still counts.
 
-An outside assistant calling MCP directly is different: the server cannot see what its user typed. There the id proves a preview happened, not that a person agreed.
+An outside assistant calling MCP directly is different: the server cannot see what its user typed. There the id proves a preview happened, not that a person agreed. For a cart with warnings the server also refuses the assistant's first `place_order`, even with the warnings already acknowledged, which forces a second round in which it is told to ask.
 
 ## Ask or act
 
@@ -66,6 +66,8 @@ While the grader was being tested with a rule-based stand-in for the model, "chi
 The first real run (commit `ef44bca`) passed 26 of 26 while the grader looked only at actions. Reading the replies showed two failures. Asked for egg fried rice by someone with an egg allergy, Genie offered "chicken fried rice" and "veg fried rice", which are on no menu. And it answered one English message in Hinglish. The system prompt now says to name only dishes a tool returned and to reply in English unless the user writes Hinglish, and the grader checks both. The results in the README show the latest run.
 
 The next run reported 26 of 26, but one reply (Spice House 7) was only the fragment "oot", which the grader had counted as an answer. Genie now discards such a fragment and asks the model once more, and the grader fails it.
+
+A later run also reported 26 of 26, but the first answer to "a dessert under 150" was "That took too many steps". Search matched dish and restaurant names only, so "dessert" found nothing although Desserts is a cuisine, and the model used up its steps guessing. Search now reads such a query as a cuisine, and the grader fails a turn where Genie gives up.
 
 ## Limits
 

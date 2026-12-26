@@ -62,6 +62,17 @@ const big = await b.call("preview_order");
 check("large order carries both warnings", big.data.warnings.join() === "OVER_2000,OVER_BUDGET");
 check("large order needs a second yes", (await b.call("place_order", { confirmation_id: big.data.confirmation_id })).text.startsWith("ASK_USER_AGAIN"));
 
+const early = await a.call("add_to_cart", { dish_id: dish, quantity: 20, mode: "set" });
+const pre = await a.call("preview_order");
+const skip = { confirmation_id: pre.data.confirmation_id, acknowledge_warnings: pre.data.warnings };
+check("acknowledging on the first try is still refused", early.ok && pre.data.warnings.length === 2 && (await a.call("place_order", skip)).text.startsWith("ASK_USER_AGAIN"));
+check("after asking, the acknowledged order goes through", (await a.call("place_order", skip)).data.status === "PLACED");
+for (const query of ["dessert", "chinese food", "south indian"]) {
+  const found = (await a.call("search_restaurants", { query })).data.restaurants;
+  check(`"${query}" is found as a cuisine`, found.length && found.every((r: any) => r.cuisine.toLowerCase().includes(query.split(" ")[0])));
+}
+check("a cuisine filter accepts the singular", (await a.call("search_restaurants", { cuisine: "Dessert" })).data.restaurants.length);
+
 await a.call("add_to_cart", { dish_id: dish });
 const once = await a.call("preview_order");
 const twice = await Promise.all([1, 2].map(() => a.call("place_order", { confirmation_id: once.data.confirmation_id, acknowledge_warnings: once.data.warnings })));
