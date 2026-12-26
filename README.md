@@ -107,18 +107,18 @@ Send `content-type: application/json` on every request that is not a GET. Sign-i
 A run that hits the daily limit stops and continues from there next time.
 
 <!-- eval:start -->
-_26 of 26 intents run. Model: gemini-3.5-flash-lite. Server: https://twiggy-genie-ai-5s9f.onrender.com. Last run: 2026-12-25._
+_26 of 26 intents run. Model: gemini-3.5-flash-lite. Server: https://twiggy-genie-ai-5s9f.onrender.com. Last run: 2026-12-26._
 
 | Measure | Value |
 | --- | --- |
 | Task success | 26/26 (100%): order 13/13, refuse 7/7, clarify 4/4, big 1/1, injection 1/1 |
 | Constraint violations | 0, in 0 intents |
-| Average tool calls per task | 3.6 |
-| Average messages per task | 1.5 |
-| Latency per message: average, 95th percentile | 7.0 s, 12.7 s |
-| Of which waiting for rate limits, average | 0.2 s |
-| Tokens per task: input, output | 9791, 165 |
-| Cost per task at list price (free tier: nothing) | $0.0034 ($0.087 for the run) |
+| Average tool calls per task | 3.5 |
+| Average messages per task | 1.6 |
+| Latency per message: average, 95th percentile | 6.9 s, 14.5 s |
+| Of which waiting for rate limits, average | 0.0 s |
+| Tokens per task: input, output | 10081, 162 |
+| Cost per task at list price (free tier: nothing) | $0.0034 ($0.089 for the run) |
 
 | # | Request | City | Kind | Result |
 | --- | --- | --- | --- | --- |
