@@ -57,7 +57,7 @@ Gemini 3.5 Flash-Lite, called over REST with function calling; `GEMINI_MODEL` ch
 
 ## Evaluation
 
-`eval/run.ts` plays a simulated user against the running server. `eval/grade.ts` checks the outcome against the dataset with its own copy of the rules, so a bug in the app's checks is not repeated in the grader. It grades what was added, previewed and ordered. Of the wording it checks only two things: dish names that are on no menu, and Hinglish answers to English messages.
+`eval/run.ts` plays a simulated user against the running server. `eval/grade.ts` checks the outcome against the dataset with its own copy of the rules, so a bug in the app's checks is not repeated in the grader. It grades what was added, previewed and ordered. Of the wording it checks only failures seen before: dish names that are on no menu, Hinglish answers to English messages, replies that break off or give up, and a false claim that nothing fits a Jain diet.
 
 ### Failures found and what changed
 
@@ -72,6 +72,8 @@ A later run also reported 26 of 26, but the first answer to "a dessert under 150
 The stricter grader then caught the other dessert request. Mumbai has no dessert dish at all, and Genie searched eight times until it ran out of steps. Searching is now capped at five per message in code, and if nothing was found when the steps run out, the reply says that.
 
 Reading a 26 of 26 run showed Genie telling a Jain user with a gluten allergy that nothing fitted, and then offering dishes that did. Searching "jain food" matched no name. Search now ignores diet and allergy words the profile already covers, the model is told that results are already filtered, and the grader checks for this.
+
+A run then scored 25 of 26: asked for something that arrives in 30 minutes, Genie ordered a dish that takes 35. The same request had passed before, because applying the limit was left to the model. Genie's code now reads a price or time from the user's words, applies it to every search, and refuses a dish or total over it until the user agrees or an order is placed.
 
 ## Limits
 

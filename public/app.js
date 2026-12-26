@@ -21,20 +21,46 @@ const STAGES = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERE
 const pretty = (s) => s.replaceAll("_", " ").toLowerCase();
 const rupees = (n) => "₹" + n;
 
+// Rough city centres, only to notice a location that is clearly in another city.
+const CENTRES = { Bengaluru: [12.97, 77.59], Mumbai: [19.08, 72.88], Delhi: [28.61, 77.21], Hyderabad: [17.39, 78.49], Chennai: [13.08, 80.27], Pune: [18.52, 73.86] };
+const kmApart = ([a, b], [c, d]) => 111 * Math.hypot(a - c, (b - d) * Math.cos((a * Math.PI) / 180));
+
+// A button that reads the browser's location, so delivery time is measured to the user.
+function locationPicker(city) {
+  const lat = el("input", { type: "hidden", name: "lat" }), lng = el("input", { type: "hidden", name: "lng" });
+  const status = el("p", { className: "muted", id: "whereabouts" });
+  city.addEventListener("change", () => { lat.value = lng.value = status.textContent = ""; });
+  const locate = () => {
+    status.textContent = "Finding you…";
+    const failed = () => { status.textContent = "Could not read your location. Delivery times use the city centre."; };
+    if (!navigator.geolocation) return failed();
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      const near = kmApart([coords.latitude, coords.longitude], CENTRES[city.value]) <= 60;
+      lat.value = near ? coords.latitude : "";
+      lng.value = near ? coords.longitude : "";
+      status.textContent = near ? "Location found. Delivery times will use it." : `You seem to be outside ${city.value}, so delivery times use the city centre.`;
+    }, failed, { timeout: 10_000 });
+  };
+  return el("div", {}, el("button", { type: "button", id: "locate", textContent: "📍 Use my current location", onclick: locate }), lat, lng, status);
+}
+
 // ---- profile form, shared by sign-up and the profile dialog ----
 function profileFields(p = { diet: "veg", city: "Bengaluru", budget: 500, allergens: [], address: "" }) {
   const select = (name, options, value) => el("select", { name }, ...options.map(([v, label]) => el("option", { value: v, textContent: label, selected: v === value })));
+  const city = select("city", CITIES.map((c) => [c, c]), p.city);
   return [
     el("label", {}, "Diet", select("diet", Object.entries(DIETS), p.diet)),
-    el("label", {}, "City", select("city", CITIES.map((c) => [c, c]), p.city)),
+    el("label", {}, "City", city),
     el("fieldset", {}, el("legend", { textContent: "Allergies" }), ...ALLERGENS.map((a) => el("label", {}, el("input", { type: "checkbox", name: "allergens", value: a, checked: p.allergens.includes(a) }), pretty(a)))),
     el("label", {}, "Usual budget (₹)", el("input", { type: "number", name: "budget", min: 1, value: p.budget })),
     el("label", {}, "Delivery address", el("input", { name: "address", maxLength: 300, value: p.address ?? "" })),
+    locationPicker(city),
   ];
 }
 function readProfile(form) {
   const data = new FormData(form);
-  return { diet: data.get("diet"), city: data.get("city"), allergens: data.getAll("allergens"), budget: Number(data.get("budget")) || 500, address: data.get("address") };
+  const where = data.get("lat") && data.get("lng") ? { lat: Number(data.get("lat")), lng: Number(data.get("lng")) } : {};
+  return { diet: data.get("diet"), city: data.get("city"), allergens: data.getAll("allergens"), budget: Number(data.get("budget")) || 500, address: data.get("address"), ...where };
 }
 
 // ---- sign in ----
@@ -135,7 +161,7 @@ async function send(text) {
     } else if (event.type === "done") {
       const seconds = (ms) => (ms / 1000).toFixed(1) + " s";
       const waited = event.wait_ms > 500 ? ` · ${seconds(event.wait_ms)} of it waiting for Gemini` : "";
-      if (event.tool_calls || waited) note(`${event.tool_calls} tool calls · ${seconds(event.latency_ms)}${waited}`);
+      if (event.tool_calls || waited) note(`${event.tool_calls} tool call${event.tool_calls === 1 ? "" : "s"} · ${seconds(event.latency_ms)}${waited}`);
     }
   }
 

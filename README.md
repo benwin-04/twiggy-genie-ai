@@ -10,6 +10,23 @@ Live: https://twiggy-genie-ai-5s9f.onrender.com (free hosting, so the first load
 
 Set `DATABASE_URL` to a Postgres connection string. Without it an in-process database is used and data is lost on restart.
 
+## Requirements in the brief
+
+| Requirement | Status | How to check |
+| --- | --- | --- |
+| M1 Sign up, log in, profile | Done | Web page. Every cart and order belongs to one user |
+| M2 Commerce API | Done | [REST API](#rest-api): filters, menus, cart, order status. Restaurants with `is_open: false` take no orders; `open_hours` applies with `ENFORCE_HOURS=true` |
+| M3 MCP server | Done | `/mcp`, 8 tools with input and output schemas, tried with MCP Inspector |
+| M4 Genie agent | Done | "make it two", "swap the paneer for something less spicy"; a preview and a yes before every order |
+| M5 Guardrails in code | Done | `src/core.ts`, `src/guards.ts`; see [ARCHITECTURE.md](ARCHITECTURE.md). Genie also applies a price or time typed in chat ("under 300", "in 30 minutes") |
+| M6 Evals | Done | [Evaluation](#evaluation) |
+| G1 Streaming and tool trace | Done | Each tool call appears in the chat and can be opened |
+| G2 Preference memory | Done | Order once, then "order my usual" |
+| G3 Live order tracking | Done | Status changes appear in the chat (SSE) |
+| Bonus: voice | Done | Microphone button, in Chrome |
+| Bonus: Hinglish | Built | "kuch spicy khilao, 300 ke andar" |
+| Bonus: group orders, time or weather suggestions | Not built | |
+
 ## Genie, the chat app
 
 Open `/`, create an account and type what you want to eat, in English or Hinglish. Set `GEMINI_API_KEY` first.
@@ -65,6 +82,10 @@ Send `content-type: application/json` on every request that is not a GET. Sign-i
 | GET /api/orders, /api/orders/:id | history and status |
 | POST /api/orders/:id/cancel | cancel before preparation |
 
+## Deploy
+
+Any Node host works. On Render: a web service with build command `npm install`, start command `npm start`, and `DATABASE_URL` and `GEMINI_API_KEY` set as environment variables.
+
 ## Settings
 
 | Name | Default | Meaning |
@@ -81,7 +102,7 @@ Send `content-type: application/json` on every request that is not a GET. Sign-i
 
 ## Assumptions and limits
 
-- Without coordinates, delivery goes to the centre of the city's restaurants.
+- Delivery goes to the centre of the city's restaurants unless the profile has coordinates ("Use my current location" on the web page). The typed address is not turned into coordinates.
 - Restaurants and dishes are read from `data/`; users, carts and orders are stored in Postgres.
 - A cart may mix restaurants.
 - The server cannot prove a person said yes. It ties the confirmation id to user, cart and time.
@@ -104,7 +125,7 @@ Send `content-type: application/json` on every request that is not a GET. Sign-i
 | EVAL_FRESH | none | set to 1 to discard saved results, for example after changing the model |
 | EVAL_PAUSE_MS | 5000 | pause between messages, for the free rate limit |
 
-A run that hits the daily limit stops and continues from there next time.
+A run that hits the daily limit stops and continues from there next time. `EVAL_IDS` runs only some requests again and the others keep their earlier results; `at` in `eval/results.jsonl` shows when each one ran.
 
 <!-- eval:start -->
 _26 of 26 intents run. Model: gemini-3.5-flash-lite. Server: https://twiggy-genie-ai-5s9f.onrender.com. Last run: 2026-12-26._

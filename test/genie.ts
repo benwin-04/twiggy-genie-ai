@@ -23,7 +23,7 @@ await new Promise<void>((done) => fake.listen(0, done));
 
 Object.assign(process.env, { NODE_ENV: "test", GEMINI_API_KEY: "test-key", GEMINI_BASE_URL: `http://127.0.0.1:${(fake.address() as any).port}`, GEMINI_RETRY_MS: "10", SIM_STEP_SECONDS: "1", ENFORCE_HOURS: "false" });
 const core = await import("../src/core.js");
-const { isYes, allergensIn } = await import("../src/guards.js");
+const { isYes, allergensIn, limitsIn } = await import("../src/guards.js");
 const { http } = await import("../src/server.js");
 await new Promise<void>((done) => http.listen(0, done));
 const base = `http://127.0.0.1:${(http.address() as any).port}`;
@@ -40,6 +40,13 @@ assert.deepEqual(allergensIn("I'm allergic to nuts").sort(), ["peanut", "tree_nu
 assert.deepEqual(allergensIn("gluten-free, egg nahi").sort(), ["egg", "gluten"]);
 assert.deepEqual(allergensIn("egg fried rice please"), []);
 check("allergies typed in chat are picked up", true);
+
+assert.deepEqual(limitsIn("something spicy under 300 that arrives in 30 minutes"), { price: 300, minutes: 30 });
+assert.deepEqual(limitsIn("arrives under 30 mins"), { minutes: 30 });
+assert.deepEqual(limitsIn("kuch spicy khilao, 300 ke andar"), { price: 300 });
+assert.deepEqual(limitsIn("within ₹250, within 45 minutes"), { price: 250, minutes: 45 });
+for (const m of ["order 10 paneer biryanis", "make it two", "yes", "it arrives in 30"]) assert.deepEqual(limitsIn(m), {}, m);
+check("a price or time typed in chat is picked up", true);
 
 // ---- the grader's checks on replies ----
 const { inventedDishes, wrongLanguage } = await import("../eval/grade.js");
@@ -179,6 +186,22 @@ script.push(...Array.from({ length: 8 }, () => nothing));
 const lost = await chitra.chat("sushi please");
 check("searching is capped", lost.results("search_restaurants").filter((r: any) => r.error?.startsWith("STOP_SEARCHING")).length === 3);
 check("a model that never stops searching still gives a plain answer", reply({ said: "", events: lost.events }).startsWith("I could not find anything safe"));
+
+// ---- limits typed in chat ----
+const dev = await newUser();
+const where = await core.getProfile(dev.userId);
+const open = [...core.dishes.values()].filter((d) => !core.blockedReasons(d, where).length);
+const slowDish = open.find((d) => d.price <= 300 && core.etaMinutes(d, where) > 30)!;
+const mid = open.find((d) => d.price > 150 && d.price <= 300 && core.etaMinutes(d, where) <= 30)!;
+script.push(() => [call("search_restaurants", {})], () => [call("add_to_cart", { dish_id: slowDish.id })], say("That one is too slow. Shall I add it anyway?"));
+const hurried = await dev.chat("something under 300 that arrives in 30 minutes");
+const offered = hurried.results("search_restaurants")[0].restaurants.flatMap((r: any) => r.matches);
+check("a search the model forgot to limit is still limited", offered.length && offered.every((m: any) => m.price <= 300 && m.eta_minutes <= 30));
+check("a dish slower than the user asked is not added", hurried.results("add_to_cart")[0].error.startsWith("TOO_SLOW"));
+script.push(() => [call("add_to_cart", { dish_id: slowDish.id })], say("Added it for you."));
+check("after a yes the limit no longer applies", (await dev.chat("yes")).results("add_to_cart")[0].items.length === 1);
+script.push(() => [call("add_to_cart", { dish_id: slowDish.id, quantity: 0, mode: "set" })], () => [call("add_to_cart", { dish_id: mid.id, quantity: 2 })], () => [call("preview_order")], say("That is over your limit. Shall I keep two?"));
+check("a total above the stated price gets no preview", (await dev.chat("two of those, under 300")).results("preview_order")[0].error.startsWith("OVER_LIMIT"));
 
 // ---- failures ----
 script.push(() => 429, say("Hello."));

@@ -21,3 +21,19 @@ export function allergensIn(message: string): string[] {
   }
   return [...found];
 }
+
+const PRICE = /(?:\b(?:under|below|less than|up ?to|max(?:imum)?|budget(?: of| is)?)\s*(?:rs\.?|₹|inr)?|\bwithin\s*(?:rs\.?|₹|inr))\s*(\d{2,5})\b(?!\s*-?\s*(?:min|km|hr|hour|k?cal))/i;
+const PRICE_HINGLISH = /\b(\d{2,5})\s*(?:rs\.?|rupees?|rupaye|₹)?\s*(?:ke andar|ke under|se kam|tak)\b/i;
+const MINUTES = /\b(\d{1,3})\s*-?\s*min(?:ute)?s?\b/i;
+const HALF_HOUR = /half an hour|aadh[ae] ghant[ae]/i;
+
+/** A price or delivery-time limit typed in chat, such as "under 300" or "in 30 minutes". */
+export function limitsIn(message: string): { price?: number; minutes?: number } {
+  const price = Number((message.match(PRICE) ?? message.match(PRICE_HINGLISH))?.[1]);
+  const minutes = Number(message.match(MINUTES)?.[1]) || (HALF_HOUR.test(message) ? 30 : 0);
+  return { ...(price >= 50 ? { price } : {}), ...(minutes ? { minutes } : {}) };
+}
+
+/** The user saying those limits no longer apply. */
+export const liftsLimits = (message: string) =>
+  /\b(?:any (?:price|time|amount)|no (?:(?:price|time) )?limit|(?:price|time|budget) (?:doesn'?t|does not) matter|(?:higher|more|longer|slower) is (?:fine|ok|okay))\b/i.test(message);

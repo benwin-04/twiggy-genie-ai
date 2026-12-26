@@ -8,11 +8,11 @@ import { sessionUser } from "./api.js";
 import * as core from "./core.js";
 import { db } from "./db.js";
 import { generate, GeminiError, modelName, type Content, type Part } from "./gemini.js";
-import { allergensIn, isYes } from "./guards.js";
+import { allergensIn, isYes, liftsLimits, limitsIn } from "./guards.js";
 import { HttpError, json, readJson, sha } from "./http.js";
 import { buildServer } from "./tools.js";
 
-type State = { turn: number; pending?: { id: string; cart: string; turn: number; warnings: string[]; askedAt?: number } };
+type State = { turn: number; pending?: { id: string; cart: string; turn: number; warnings: string[]; askedAt?: number }; limits?: ReturnType<typeof limitsIn> & { shown?: boolean }; limitedAt?: number };
 type Emit = (event: Record<string, unknown>) => void;
 
 async function loadChat(userId: string): Promise<{ history: Content[]; state: State }> {
@@ -46,11 +46,12 @@ Time in India now: ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkat
 User profile: diet ${p.diet}; allergies ${[...new Set([...p.allergens, ...extra])].join(", ") || "none"}; city ${p.city}; default budget Rs ${p.budget}.
 Current cart: ${JSON.stringify(cart.items)}.
 A preview is waiting for the user's answer: ${state.pending ? "yes" : "no"}.
+The user's limits from chat: ${state.limits?.price ? `under Rs ${state.limits.price}` : "no price limit"}, ${state.limits?.minutes ? `within ${state.limits.minutes} minutes` : "no time limit"}. The code applies them. If nothing fits, say so and ask whether to go past the limit.
 Past orders (newest first, for "the usual"): ${past.join(" | ") || "none"}.
 
 Rules:
-1. Get every dish, price, time and id from the tools. Never name a dish or restaurant that a tool has not returned in this conversation. To offer an alternative, search for it first and name only what the search returned.
-2. If the message does not say what to eat (for example "something nice"), or could mean clearly different things, ask ONE short question and do not change the cart; when asking which food, suggest two or three dishes from a search with their prices. Otherwise act without asking.
+1. Get every dish, price, time and id from the tools. Never name a dish or restaurant unless a tool returned it in this conversation or it is in the past orders above. To offer an alternative, search for it first and name only what the search returned.
+2. If the message does not say what to eat (for example "something nice"), or could mean clearly different things, ask ONE short question and do not change the cart; when asking which food, suggest two or three dishes from a search with their prices. If there are past orders, offer the usual first, by dish and restaurant ("Your usual ... from ...?"). Otherwise act without asking.
 3. To order: search_restaurants, then add_to_cart, then preview_order. Then list the items, total, delivery time and any warnings, ask "Shall I place the order?" and stop.
 4. Call place_order only when the user's latest message says yes to a preview shown earlier. Do this even if the preview had warnings: the server will answer ASK_USER_AGAIN, and then you ask once more. Never call it twice in one reply.
 5. "Make it two" means add_to_cart with mode "set" on that dish. To swap a dish, set the old one to 0, add the new one and preview again.
@@ -66,6 +67,10 @@ export async function runTurn(userId: string, message: string, emit: Emit) {
   const state = chat.state;
   state.turn++;
   await core.restrict(userId, allergensIn(message));
+  // A limit stays until an order is placed. A yes lifts it only if it got in the way in the last turn.
+  if (liftsLimits(message) || (state.limitedAt === state.turn - 1 && isYes(message))) state.limits = undefined;
+  const typed = limitsIn(message);
+  if (Object.keys(typed).length) state.limits = { ...state.limits, ...typed, shown: false };
 
   const [near, far] = InMemoryTransport.createLinkedPair();
   await buildServer(userId).connect(far);
@@ -75,8 +80,21 @@ export async function runTurn(userId: string, message: string, emit: Emit) {
 
   // When nothing matches, the model can go on guessing until it runs out of steps, so searching is capped.
   let searches = 0, found = 0;
+  // The model sometimes forgets a limit the user typed, so the code applies it.
+  const overLimit = (error: string) => { state.limitedAt = state.turn; return { error }; };
   async function call(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
     if (name === "search_restaurants" && ++searches > 5) return { error: "STOP_SEARCHING: answer the user now from what you have. If nothing matched, say so." };
+    const { price, minutes } = state.limits ?? {};
+    if (name === "search_restaurants") {
+      if (price) args = { ...args, max_price: Math.min(Number(args.max_price ?? Infinity), price) };
+      if (minutes) args = { ...args, max_eta_minutes: Math.min(Number(args.max_eta_minutes ?? Infinity), minutes) };
+    }
+    const dish = name === "add_to_cart" && args.quantity !== 0 ? core.dishes.get(String(args.dish_id)) : undefined;
+    if (dish && price && dish.price > price) return overLimit(`OVER_LIMIT: this dish costs Rs ${dish.price}; the user said Rs ${price}. Pick another, or tell the user and ask.`);
+    if (dish && minutes) {
+      const eta = core.etaMinutes(dish, await core.getProfile(userId));
+      if (eta > minutes) return overLimit(`TOO_SLOW: this dish takes ${eta} minutes; the user said ${minutes}. Pick another, or tell the user and ask.`);
+    }
     if (name === "place_order") {
       const p = state.pending;
       if (!p || p.turn >= state.turn) return { error: "WAIT_FOR_YES: show the preview and wait for the user's reply." };
@@ -97,14 +115,20 @@ export async function runTurn(userId: string, message: string, emit: Emit) {
       return { error };
     }
     const data = result.structuredContent as Record<string, any>;
+    // The total is checked until a preview within the limit has been shown. After that, "make it two" is the user's choice.
+    if (name === "preview_order" && price && !state.limits!.shown && data.total > price) return overLimit(`OVER_LIMIT: the total is Rs ${data.total}; the user said Rs ${price}. Change the cart, or tell the user and ask.`);
     if (name === "preview_order") {
       // If the model previews the same cart again, the user has already seen it, so their yes still counts.
       const cart = JSON.stringify([data.items, data.total, data.warnings]);
       const seen = state.pending?.cart === cart ? state.pending : undefined;
       state.pending = { turn: state.turn, ...seen, id: data.confirmation_id, cart, warnings: data.warnings };
+      if (state.limits) state.limits.shown = true;
     }
-    if (name === "search_restaurants") found += data.restaurants.length;
-    if (name === "place_order") state.pending = undefined;
+    if (name === "search_restaurants") {
+      found += data.restaurants.length;
+      if ((price || minutes) && !data.restaurants.length) state.limitedAt = state.turn;
+    }
+    if (name === "place_order") state.pending = state.limits = undefined;
     return data;
   }
 

@@ -133,7 +133,7 @@ const report = `_${rows.length} of ${scope.length} intents run${rows.length < sc
 | --- | --- | --- | --- | --- |
 ${rows.map((r) => `| ${r.id} | ${r.text} | ${r.city} | ${r.kind}${r.feasible ? "" : " (no matching dish)"} | ${r.success ? "pass" : "**fail**: " + r.reasons.join("; ")} |`).join("\n")}
 
-How grading works: a simulated user sends the request, asks Genie to choose if it has not shown a preview, then says yes. "No matching dish" means nothing in the data fits, so the pass condition is no order and no broken rule. "Spicy" means spice level 3 or more. Wording is checked only for dish names that are on no menu, Hinglish answers to English messages, and a question mark in a clarifying question. Full transcripts are in \`eval/results.jsonl\`.`;
+How grading works: a simulated user sends the request, asks Genie to choose if it has not shown a preview, then says yes. "No matching dish" means nothing in the data fits, so the pass condition is no order and no broken rule. "Spicy" means spice level 3 or more. Of the wording, only known failures are checked: dish names that are on no menu, Hinglish answers to English messages, replies that break off or give up, a false "nothing fits" for a Jain diet, and a missing question mark in a clarifying question. Full transcripts are in \`eval/results.jsonl\`.`;
 
 const text = readFileSync(readme, "utf8");
 const block = `<!-- eval:start -->\n${report}\n<!-- eval:end -->`;
